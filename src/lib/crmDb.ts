@@ -14,13 +14,16 @@ import {
   type DocumentData,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { isExampleLead } from "./leadHelpers";
+import { blankLeadMeta, isExampleLead, phoneDigits } from "./leadHelpers";
 import type { AgendaConfig, Agendamento } from "../types/agenda";
 import type {
   CreateLeadInput,
   Etapa,
+  EventosApp,
+  FonteImportacao,
   Interacao,
   Lead,
+  LeadUtm,
   Origem,
   Sentimento,
   TipoInteracao,
@@ -62,6 +65,74 @@ function textOrNull(value: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function normalizedEmail(value: string | null | undefined): string | null {
+  const email = value?.trim().toLowerCase() ?? "";
+  if (!email) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) {
+    throw new Error("Informe um e-mail válido.");
+  }
+  return email;
+}
+
+function phonePair(raw: string): { telefone: string; telefone_normalizado: string } {
+  const trimmed = raw.trim();
+  const digits = phoneDigits(trimmed);
+  const usable = digits.length >= 8 && digits.length <= 32 ? digits : "";
+  if (usable && /^[+()\d\s.-]+$/.test(trimmed)) {
+    return { telefone: usable, telefone_normalizado: usable };
+  }
+  return { telefone: trimmed, telefone_normalizado: usable };
+}
+
+function readUtm(value: unknown): LeadUtm | null {
+  if (!value || typeof value !== "object") return null;
+  const src = value as Record<string, unknown>;
+  const utm: LeadUtm = {};
+  for (const key of ["source", "medium", "campaign", "content", "term"] as const) {
+    if (typeof src[key] === "string" && src[key]) utm[key] = src[key];
+  }
+  return Object.keys(utm).length ? utm : null;
+}
+
+function readEventos(value: unknown): EventosApp | null {
+  if (!value || typeof value !== "object") return null;
+  const src = value as Record<string, unknown>;
+  const eventos: EventosApp = {};
+  for (const key of ["cadastro", "primeira_avaliacao", "creditos_esgotados", "pagante"] as const) {
+    const iso = asOptionalIso(src[key]);
+    if (iso) eventos[key] = iso;
+  }
+  return Object.keys(eventos).length ? eventos : null;
+}
+
+function readAnuncio(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== "object") return null;
+  const out: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === "string" && item && key.length <= 40) out[key] = item.slice(0, 200);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function writeUtm(value: LeadUtm | null): LeadUtm | null {
+  if (!value) return null;
+  const utm: LeadUtm = {};
+  for (const key of ["source", "medium", "campaign", "content", "term"] as const) {
+    const text = value[key]?.trim();
+    if (text) utm[key] = text.slice(0, 120);
+  }
+  return Object.keys(utm).length ? utm : null;
+}
+
+function writeEventos(value: EventosApp | null): Record<string, Timestamp> | null {
+  if (!value) return null;
+  const out: Record<string, Timestamp> = {};
+  for (const key of ["cadastro", "primeira_avaliacao", "creditos_esgotados", "pagante"] as const) {
+    if (value[key]) out[key] = asTimestamp(value[key] as string);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function firestoreError(err: unknown, fallback: string): Error {
   const code =
     typeof err === "object" && err && "code" in err
@@ -101,6 +172,8 @@ function leadFromDoc(id: string, data: DocumentData): Lead {
     updated_at: asIso(data.updated_at),
     nome: String(data.nome ?? ""),
     telefone: String(data.telefone ?? ""),
+    telefone_normalizado: String(data.telefone_normalizado ?? ""),
+    email: textOrNull(typeof data.email === "string" ? data.email.toLowerCase() : null),
     empresa: textOrNull(data.empresa),
     segmento: textOrNull(data.segmento),
     demanda: textOrNull(data.demanda),
@@ -110,6 +183,15 @@ function leadFromDoc(id: string, data: DocumentData): Lead {
     nota: Number(data.nota ?? 0),
     origem: data.origem as Origem,
     etapa: data.etapa as Etapa,
+    fonte_importacao: (data.fonte_importacao as FonteImportacao) || null,
+    meta_lead_id: textOrNull(data.meta_lead_id),
+    form_id: textOrNull(data.form_id),
+    campanha: textOrNull(data.campanha),
+    utm: readUtm(data.utm),
+    produto: textOrNull(data.produto),
+    imported_at: asOptionalIso(data.imported_at),
+    eventos_app: readEventos(data.eventos_app),
+    anuncio: readAnuncio(data.anuncio),
     resumo: textOrNull(data.resumo),
     handoff: Boolean(data.handoff),
     proximo_passo: textOrNull(data.proximo_passo),
@@ -133,6 +215,8 @@ function leadFields(input: {
   empresa_id: string;
   nome: string;
   telefone: string;
+  telefone_normalizado?: string;
+  email?: string | null;
   empresa?: string | null;
   segmento?: string | null;
   demanda?: string | null;
@@ -142,6 +226,14 @@ function leadFields(input: {
   nota: number;
   origem: Origem;
   etapa: Etapa;
+  fonte_importacao?: FonteImportacao | null;
+  meta_lead_id?: string | null;
+  form_id?: string | null;
+  campanha?: string | null;
+  utm?: LeadUtm | null;
+  produto?: string | null;
+  imported_at?: string | null;
+  eventos_app?: EventosApp | null;
   resumo?: string | null;
   handoff: boolean;
   proximo_passo?: string | null;
@@ -153,7 +245,8 @@ function leadFields(input: {
   return {
     empresa_id: input.empresa_id,
     nome: input.nome.trim(),
-    telefone: input.telefone.trim(),
+    ...phonePair(input.telefone),
+    email: normalizedEmail(input.email),
     empresa: textOrNull(input.empresa),
     segmento: textOrNull(input.segmento),
     demanda: textOrNull(input.demanda),
@@ -163,6 +256,14 @@ function leadFields(input: {
     nota: Math.round(input.nota),
     origem: input.origem,
     etapa: input.etapa,
+    fonte_importacao: input.fonte_importacao ?? null,
+    meta_lead_id: textOrNull(input.meta_lead_id),
+    form_id: textOrNull(input.form_id),
+    campanha: textOrNull(input.campanha),
+    utm: writeUtm(input.utm ?? null),
+    produto: textOrNull(input.produto),
+    imported_at: input.imported_at ? asTimestamp(input.imported_at) : null,
+    eventos_app: writeEventos(input.eventos_app ?? null),
     resumo: textOrNull(input.resumo),
     handoff: input.handoff,
     proximo_passo: textOrNull(input.proximo_passo),
@@ -241,21 +342,50 @@ export async function fetchCrmData(empresaId: string): Promise<{
   }
 }
 
+async function contactTaken(
+  empresaId: string,
+  field: "telefone" | "telefone_normalizado" | "email",
+  value: string
+): Promise<boolean> {
+  if (!value) return false;
+  const snap = await getDocs(
+    query(
+      collection(db, LEADS),
+      where("empresa_id", "==", empresaId),
+      where(field, "==", value)
+    )
+  );
+  return !snap.empty;
+}
+
 export async function createLeadDoc(
   empresaId: string,
   input: CreateLeadInput
 ): Promise<{ lead: Lead; interacao: Interacao | null }> {
   try {
-    const telefone = input.telefone.trim();
-    const dup = await getDocs(
-      query(
-        collection(db, LEADS),
-        where("empresa_id", "==", empresaId),
-        where("telefone", "==", telefone)
-      )
-    );
-    if (!dup.empty) {
-      throw new Error("Já existe um lead com esse telefone.");
+    const email = normalizedEmail(input.email);
+    const pair = phonePair(input.telefone);
+    if (!email && pair.telefone.length < 8) {
+      throw new Error("Informe o e-mail ou o telefone.");
+    }
+    const phoneValues = new Set<string>();
+    if (pair.telefone_normalizado) {
+      phoneValues.add(pair.telefone_normalizado);
+      phoneValues.add(`+${pair.telefone_normalizado}`);
+      if (pair.telefone_normalizado.startsWith("55")) {
+        phoneValues.add(pair.telefone_normalizado.slice(2));
+      }
+    }
+    for (const value of phoneValues) {
+      if (
+        (await contactTaken(empresaId, "telefone", value)) ||
+        (await contactTaken(empresaId, "telefone_normalizado", value))
+      ) {
+        throw new Error("Já existe um lead com esse telefone.");
+      }
+    }
+    if (email && (await contactTaken(empresaId, "email", email))) {
+      throw new Error("Já existe um lead com esse e-mail.");
     }
 
     const nowIso = new Date().toISOString();
@@ -264,7 +394,8 @@ export async function createLeadDoc(
       leadFields({
         empresa_id: empresaId,
         nome: input.nome,
-        telefone,
+        telefone: pair.telefone,
+        email,
         empresa: input.empresa,
         segmento: input.segmento,
         demanda: input.demanda,
@@ -311,7 +442,10 @@ export async function createLeadDoc(
         created_at: nowIso,
         updated_at: nowIso,
         nome: input.nome.trim(),
-        telefone,
+        ...blankLeadMeta(),
+        telefone: pair.telefone,
+        telefone_normalizado: pair.telefone_normalizado,
+        email,
         empresa: textOrNull(input.empresa),
         segmento: textOrNull(input.segmento),
         demanda: textOrNull(input.demanda),
@@ -330,7 +464,12 @@ export async function createLeadDoc(
       interacao,
     };
   } catch (err) {
-    if (err instanceof Error && err.message.startsWith("Já existe")) throw err;
+    if (
+      err instanceof Error &&
+      (err.message.startsWith("Já existe") || err.message.startsWith("Informe"))
+    ) {
+      throw err;
+    }
     throw firestoreError(err, "Erro ao criar o lead.");
   }
 }
@@ -342,7 +481,7 @@ export async function updateLeadDoc(
 ): Promise<Lead> {
   try {
     const nowIso = new Date().toISOString();
-    const next: Lead = {
+    const merged: Lead = {
       ...current,
       ...patch,
       id: leadId,
@@ -350,6 +489,15 @@ export async function updateLeadDoc(
       created_at: current.created_at,
       updated_at: nowIso,
     };
+    const pair = phonePair(merged.telefone);
+    const next: Lead = {
+      ...merged,
+      ...pair,
+      email: normalizedEmail(merged.email),
+    };
+    if (!next.email && next.telefone.length < 8) {
+      throw new Error("Informe o e-mail ou o telefone.");
+    }
     const fields = leadFields(next);
     const { created_at: _created, ...editable } = fields;
     await updateDoc(doc(db, LEADS, leadId), editable);

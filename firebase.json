@@ -15,6 +15,14 @@
       "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
     }
   ],
+  "emulators": {
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": false
+    }
+  },
   "hosting": {
     "site": "buildaicrm",
     "public": "dist",
@@ -24,6 +32,13 @@
         "source": "/api/agenda/**",
         "function": {
           "functionId": "agendaHttp",
+          "region": "southamerica-east1"
+        }
+      },
+      {
+        "source": "/api/ingest",
+        "function": {
+          "functionId": "ingestLead",
           "region": "southamerica-east1"
         }
       },

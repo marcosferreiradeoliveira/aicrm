@@ -1,8 +1,10 @@
 import {
   ETAPA_LABEL,
+  FONTE_LABEL,
   ORIGEM_LABEL,
   SENTIMENTO_LABEL,
   URGENCIA_LABEL,
+  type EventosApp,
   type Interacao,
   type Lead,
   type Sentimento,
@@ -124,6 +126,53 @@ export function getSentimentEmoji(sentimento: Sentimento): string {
   }
 }
 
+export function phoneDigits(value: string): string {
+  let digits = value.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if ((digits.length === 10 || digits.length === 11) && !digits.startsWith("55")) {
+    digits = `55${digits}`;
+  }
+  return digits;
+}
+
+export function blankLeadMeta(): Pick<
+  Lead,
+  | "email"
+  | "telefone_normalizado"
+  | "fonte_importacao"
+  | "meta_lead_id"
+  | "form_id"
+  | "campanha"
+  | "utm"
+  | "produto"
+  | "imported_at"
+  | "eventos_app"
+  | "anuncio"
+> {
+  return {
+    email: null,
+    telefone_normalizado: "",
+    fonte_importacao: null,
+    meta_lead_id: null,
+    form_id: null,
+    campanha: null,
+    utm: null,
+    produto: null,
+    imported_at: null,
+    eventos_app: null,
+    anuncio: null,
+  };
+}
+
+export function eventBadgeLabels(eventos: EventosApp | null | undefined): string[] {
+  if (!eventos) return [];
+  const labels: string[] = [];
+  if (eventos.cadastro) labels.push("Conta criada");
+  if (eventos.primeira_avaliacao) labels.push("Avaliou");
+  if (eventos.pagante) labels.push("Pagante");
+  return labels;
+}
+
 export function formatWhatsAppUrl(telefone: string): string {
   const digits = telefone.replace(/\D/g, "");
   if (!digits) return "https://wa.me/";
@@ -166,7 +215,12 @@ export function exportLeadsToCsv(
     "ID",
     "Nome",
     "Telefone",
+    "E-mail",
     "Empresa",
+    "Campanha",
+    "Fonte",
+    "Produto",
+    "Importado em (BRT)",
     "Segmento",
     "Demanda",
     "Volume",
@@ -192,7 +246,12 @@ export function exportLeadsToCsv(
       lead.id,
       lead.nome,
       lead.telefone,
+      lead.email ?? "",
       lead.empresa ?? "",
+      lead.campanha ?? "",
+      lead.fonte_importacao ? FONTE_LABEL[lead.fonte_importacao] : "",
+      lead.produto ?? "",
+      formatDateTimeSP(lead.imported_at),
       lead.segmento ?? "",
       lead.demanda ?? "",
       lead.volume ?? "",

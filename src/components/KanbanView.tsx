@@ -3,6 +3,7 @@ import { AlertTriangle, Clock, UserCheck } from "lucide-react";
 import { formatDateTimeSP, formatRelativeTimeSP } from "../lib/date";
 import type { Agendamento } from "../types/agenda";
 import {
+  eventBadgeLabels,
   getLastContactAt,
   getScoreTone,
   getSentimentEmoji,
@@ -148,6 +149,17 @@ export function KanbanView({
                             <p className="text-xs text-slate-500 truncate mt-0.5">
                               {lead.segmento || "Segmento não informado"}
                             </p>
+                            {lead.email ? (
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{lead.email}</p>
+                            ) : null}
+                            {lead.campanha ? (
+                              <p className="text-[11px] text-slate-400 truncate">{lead.campanha}</p>
+                            ) : null}
+                            {eventBadgeLabels(lead.eventos_app).length > 0 ? (
+                              <p className="text-[10px] text-slate-500 mt-1">
+                                {eventBadgeLabels(lead.eventos_app).join(" · ")}
+                              </p>
+                            ) : null}
                             {nextMeetingByLead?.[lead.id] && (
                               <p className="text-[11px] font-medium text-[#EA580C] mt-1">
                                 Reunião {formatDateTimeSP(nextMeetingByLead[lead.id].inicio)}

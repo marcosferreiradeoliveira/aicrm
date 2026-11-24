@@ -17,7 +17,22 @@ export const ORIGENS = [
   "linkedin",
   "indicacao",
   "meta_ads",
+  "outbound_snov",
+  "email",
+  "whatsapp",
   "outro",
+] as const;
+
+export const FONTES_IMPORTACAO = [
+  "hubspot",
+  "meta_form",
+  "snov",
+  "brevo",
+  "whatsapp_bot",
+  "app",
+  "manychat",
+  "waalaxy",
+  "manual",
 ] as const;
 
 export type Etapa = (typeof ETAPAS)[number];
@@ -66,6 +81,12 @@ export function normalizePhone(value: unknown): string {
     throw new ApiError(400, "Informe um WhatsApp válido, com DDD.");
   }
   return digits;
+}
+
+export function optionalPhone(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  return normalizePhone(raw);
 }
 
 export function phoneLookupVariants(phone: string): string[] {

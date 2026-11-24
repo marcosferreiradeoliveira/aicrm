@@ -19,13 +19,15 @@ Para quem vende os atendentes de IA da BuildAI e precisa transformar conversas d
 - **Alertas.** Handoff sem resposta humana, e lead quente sem contato há mais de 24 horas.
 - **Análise com Gemini.** Relê a ficha e o histórico e sugere segmento, demanda, urgência, sentimento, nota e resumo. A sugestão só entra na ficha depois que alguém revisa e salva.
 
-Origens previstas: site, Instagram, LinkedIn, indicação ou outra.
+Origens previstas: site, Instagram, LinkedIn, indicação, Meta Ads, outbound, e-mail, WhatsApp ou outra.
 
 ## Como os dados ficam
 
 Login e cadastro por e-mail no Firebase Authentication. No primeiro acesso, a pessoa cria a empresa e entra como dona. Leads e interações ficam no Cloud Firestore, no projeto `aicrm-7246d`, e cada consulta só vê a empresa do usuário logado. O ID da empresa aparece em Configurações, para a integração do WhatsApp. As regras estão em `firestore.rules`.
 
 O botão de exemplo na tela de entrada guarda oito leads só neste navegador, sem gravar no Firebase.
+
+A ingestão de leads por API (formulário da Meta e eventos do app) está em [docs/ingest.md](docs/ingest.md).
 
 Datas e alertas usam o fuso `America/Sao_Paulo`.
 

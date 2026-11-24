@@ -1,4 +1,21 @@
+import { blankLeadMeta, phoneDigits } from "../lib/leadHelpers";
 import type { Interacao, Lead } from "../types/crm";
+
+type ExampleLead = Omit<
+  Lead,
+  | "empresa_id"
+  | "email"
+  | "telefone_normalizado"
+  | "fonte_importacao"
+  | "meta_lead_id"
+  | "form_id"
+  | "campanha"
+  | "utm"
+  | "produto"
+  | "imported_at"
+  | "eventos_app"
+  | "anuncio"
+>;
 
 function hoursAgo(hours: number): string {
   return new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
@@ -14,7 +31,7 @@ export interface ExampleSeedData {
 }
 
 export function buildExampleSeedData(empresaId = "demo"): ExampleSeedData {
-  const leads: Array<Omit<Lead, "empresa_id">> = [
+  const leads: ExampleLead[] = [
     {
       id: "11111111-1111-4111-8111-111111111101",
       created_at: hoursAgo(2),
@@ -351,7 +368,15 @@ export function buildExampleSeedData(empresaId = "demo"): ExampleSeedData {
   ];
 
   return {
-    leads: leads.map((lead) => ({ ...lead, empresa_id: empresaId })),
+    leads: leads.map((lead) => {
+      const digits = phoneDigits(lead.telefone);
+      return {
+        ...blankLeadMeta(),
+        ...lead,
+        telefone_normalizado: digits.length >= 8 ? digits : "",
+        empresa_id: empresaId,
+      };
+    }),
     interacoes: interacoes.map((item) => ({ ...item, empresa_id: empresaId })),
   };
 }

@@ -37,7 +37,8 @@ rules_version = '2';
 // Members of that company can read. Clients cannot write.
 //
 // Collections closed to all clients: agenda_segredos, agenda_slugs,
-// agenda_travas, rate_limits. Cloud Functions use the Admin SDK.
+// agenda_travas, rate_limits, ingest_keys, ingest_log.
+// Cloud Functions use the Admin SDK.
 //
 // Queries the app runs:
 //   leads where empresa_id == member empresa, orderBy updated_at desc
@@ -123,11 +124,58 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/empresas/$(data.empresa_id)).data.dono_uid == request.auth.uid;
     }
 
+    function leadHasContact(data) {
+      return (('email' in data)
+          && data.email is string
+          && data.email.size() > 0
+          && data.email.size() <= 160
+          && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'))
+        || (data.telefone is string
+          && data.telefone.size() >= 8
+          && data.telefone.size() <= 32);
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data)
+        || data[key] == null
+        || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optInstant(data, key) {
+      return !(key in data) || data[key] == null || isLeadInstant(data[key]);
+    }
+
+    function isOptionalUtm(data) {
+      return !('utm' in data)
+        || data.utm == null
+        || (data.utm is map
+          && data.utm.size() <= 5
+          && data.utm.keys().hasOnly(['source', 'medium', 'campaign', 'content', 'term'])
+          && optStr(data.utm, 'source', 120)
+          && optStr(data.utm, 'medium', 120)
+          && optStr(data.utm, 'campaign', 120)
+          && optStr(data.utm, 'content', 120)
+          && optStr(data.utm, 'term', 120));
+    }
+
+    function isOptionalEventos(data) {
+      return !('eventos_app' in data)
+        || data.eventos_app == null
+        || (data.eventos_app is map
+          && data.eventos_app.size() <= 4
+          && data.eventos_app.keys().hasOnly(['cadastro', 'primeira_avaliacao', 'creditos_esgotados', 'pagante'])
+          && optInstant(data.eventos_app, 'cadastro')
+          && optInstant(data.eventos_app, 'primeira_avaliacao')
+          && optInstant(data.eventos_app, 'creditos_esgotados')
+          && optInstant(data.eventos_app, 'pagante'));
+    }
+
     function isValidLead(data) {
       return data.keys().hasOnly([
           'empresa_id',
           'nome',
           'telefone',
+          'telefone_normalizado',
           'empresa',
           'segmento',
           'demanda',
@@ -146,7 +194,14 @@ service cloud.firestore {
           'updated_at',
           'email',
           'meta_lead_id',
-          'fonte_importacao'
+          'fonte_importacao',
+          'form_id',
+          'campanha',
+          'utm',
+          'produto',
+          'imported_at',
+          'eventos_app',
+          'anuncio'
         ])
         && isEmpresaId(data.empresa_id)
         && data.empresa_id == memberEmpresaId()
@@ -156,6 +211,12 @@ service cloud.firestore {
         && data.telefone is string
         && (data.telefone.size() == 0
           || (data.telefone.size() >= 8 && data.telefone.size() <= 32))
+        && leadHasContact(data)
+        && (!('telefone_normalizado' in data)
+          || data.telefone_normalizado == null
+          || (data.telefone_normalizado is string
+            && (data.telefone_normalizado.size() == 0
+              || data.telefone_normalizado.matches('^[0-9]{8,32}$'))))
         && isOptionalText(data.empresa, 160)
         && isOptionalText(data.segmento, 80)
         && isOptionalText(data.demanda, 500)
@@ -168,10 +229,19 @@ service cloud.firestore {
         && data.nota is int
         && data.nota >= 0
         && data.nota <= 10
-        && data.origem in ['site', 'instagram', 'linkedin', 'indicacao', 'meta_ads', 'outro']
-        && (data.email == null || (data.email is string && data.email.size() <= 160))
-        && (data.meta_lead_id == null || (data.meta_lead_id is string && data.meta_lead_id.size() <= 80))
-        && (data.fonte_importacao == null || (data.fonte_importacao is string && data.fonte_importacao.size() <= 40))
+        && data.origem in ['site', 'instagram', 'linkedin', 'indicacao', 'meta_ads', 'outbound_snov', 'email', 'whatsapp', 'outro']
+        && optStr(data, 'email', 160)
+        && optStr(data, 'meta_lead_id', 80)
+        && (!('fonte_importacao' in data)
+          || data.fonte_importacao == null
+          || data.fonte_importacao in ['hubspot', 'meta_form', 'snov', 'brevo', 'whatsapp_bot', 'app', 'manychat', 'waalaxy', 'manual'])
+        && optStr(data, 'form_id', 40)
+        && optStr(data, 'campanha', 180)
+        && optStr(data, 'produto', 80)
+        && isOptionalUtm(data)
+        && optInstant(data, 'imported_at')
+        && isOptionalEventos(data)
+        && (!('anuncio' in data) || data.anuncio == null || (data.anuncio is map && data.anuncio.size() <= 12))
         && data.etapa in ['novo', 'qualificando', 'reuniao_agendada', 'proposta', 'ganho', 'perdido']
         && data.handoff is bool
         && (data.data_proximo_passo == null || isScheduleTimestamp(data.data_proximo_passo))
@@ -188,7 +258,7 @@ service cloud.firestore {
         && data.lead_id.size() <= 128
         && exists(/databases/$(database)/documents/leads/$(data.lead_id))
         && get(/databases/$(database)/documents/leads/$(data.lead_id)).data.empresa_id == data.empresa_id
-        && data.tipo in ['whatsapp_entrada', 'whatsapp_saida', 'nota', 'ligacao', 'reuniao']
+        && data.tipo in ['whatsapp_entrada', 'whatsapp_saida', 'nota', 'ligacao', 'reuniao', 'evento_app', 'email_entrada', 'email_saida', 'linkedin']
         && data.conteudo is string
         && data.conteudo.size() >= 1
         && data.conteudo.size() <= 4000
@@ -262,6 +332,14 @@ service cloud.firestore {
     }
 
     match /rate_limits/{limitId} {
+      allow read, write: if false;
+    }
+
+    match /ingest_keys/{keyId} {
+      allow read, write: if false;
+    }
+
+    match /ingest_log/{logId} {
       allow read, write: if false;
     }
 

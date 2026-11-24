@@ -1,6 +1,26 @@
 export type Urgencia = "baixa" | "media" | "alta";
 export type Sentimento = "positivo" | "neutro" | "negativo";
-export type Origem = "site" | "instagram" | "linkedin" | "indicacao" | "meta_ads" | "outro";
+export type Origem =
+  | "site"
+  | "instagram"
+  | "linkedin"
+  | "indicacao"
+  | "meta_ads"
+  | "outbound_snov"
+  | "email"
+  | "whatsapp"
+  | "outro";
+
+export type FonteImportacao =
+  | "hubspot"
+  | "meta_form"
+  | "snov"
+  | "brevo"
+  | "whatsapp_bot"
+  | "app"
+  | "manychat"
+  | "waalaxy"
+  | "manual";
 export type Etapa =
   | "novo"
   | "qualificando"
@@ -14,7 +34,26 @@ export type TipoInteracao =
   | "whatsapp_saida"
   | "nota"
   | "ligacao"
-  | "reuniao";
+  | "reuniao"
+  | "evento_app"
+  | "email_entrada"
+  | "email_saida"
+  | "linkedin";
+
+export interface LeadUtm {
+  source?: string | null;
+  medium?: string | null;
+  campaign?: string | null;
+  content?: string | null;
+  term?: string | null;
+}
+
+export interface EventosApp {
+  cadastro?: string | null;
+  primeira_avaliacao?: string | null;
+  creditos_esgotados?: string | null;
+  pagante?: string | null;
+}
 
 export type Papel = "dono" | "membro";
 
@@ -25,6 +64,8 @@ export interface Lead {
   updated_at: string;
   nome: string;
   telefone: string;
+  telefone_normalizado: string;
+  email: string | null;
   empresa: string | null;
   segmento: string | null;
   demanda: string | null;
@@ -34,6 +75,15 @@ export interface Lead {
   nota: number;
   origem: Origem;
   etapa: Etapa;
+  fonte_importacao: FonteImportacao | null;
+  meta_lead_id: string | null;
+  form_id: string | null;
+  campanha: string | null;
+  utm: LeadUtm | null;
+  produto: string | null;
+  imported_at: string | null;
+  eventos_app: EventosApp | null;
+  anuncio: Record<string, string> | null;
   resumo: string | null;
   handoff: boolean;
   proximo_passo: string | null;
@@ -53,6 +103,7 @@ export interface Interacao {
 export interface CreateLeadInput {
   nome: string;
   telefone: string;
+  email?: string;
   empresa?: string;
   segmento?: string;
   demanda?: string;
@@ -116,7 +167,22 @@ export const ORIGEM_LABEL: Record<Origem, string> = {
   linkedin: "LinkedIn",
   indicacao: "Indicação",
   meta_ads: "Meta Ads",
+  outbound_snov: "Outbound Snov",
+  email: "E-mail",
+  whatsapp: "WhatsApp",
   outro: "Outro",
+};
+
+export const FONTE_LABEL: Record<FonteImportacao, string> = {
+  hubspot: "HubSpot",
+  meta_form: "Formulário Meta",
+  snov: "Snov",
+  brevo: "Brevo",
+  whatsapp_bot: "WhatsApp",
+  app: "App",
+  manychat: "Manychat",
+  waalaxy: "Waalaxy",
+  manual: "Manual",
 };
 
 export const TIPO_INTERACAO_LABEL: Record<TipoInteracao, string> = {
@@ -125,4 +191,8 @@ export const TIPO_INTERACAO_LABEL: Record<TipoInteracao, string> = {
   nota: "Nota Interna",
   ligacao: "Ligação",
   reuniao: "Reunião",
+  evento_app: "Evento do app",
+  email_entrada: "E-mail (Entrada)",
+  email_saida: "E-mail (Saída)",
+  linkedin: "LinkedIn",
 };

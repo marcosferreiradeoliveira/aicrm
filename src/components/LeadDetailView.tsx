@@ -21,6 +21,7 @@ import {
 import {
   formatPhoneDisplay,
   formatWhatsAppUrl,
+  eventBadgeLabels,
   getLastContactAt,
   getScoreTone,
   getSentimentEmoji,
@@ -73,6 +74,7 @@ export function LeadDetailView({
   const [form, setForm] = useState({
     nome: lead.nome,
     telefone: lead.telefone,
+    email: lead.email ?? "",
     empresa: lead.empresa ?? "",
     segmento: lead.segmento ?? "",
     demanda: lead.demanda ?? "",
@@ -93,6 +95,7 @@ export function LeadDetailView({
     setForm({
       nome: lead.nome,
       telefone: lead.telefone,
+      email: lead.email ?? "",
       empresa: lead.empresa ?? "",
       segmento: lead.segmento ?? "",
       demanda: lead.demanda ?? "",
@@ -138,6 +141,7 @@ export function LeadDetailView({
     const err = await onSaveLead(lead.id, {
       nome: form.nome.trim(),
       telefone: form.telefone.trim(),
+      email: form.email.trim() || null,
       empresa: form.empresa.trim() || null,
       segmento: form.segmento.trim() || null,
       demanda: form.demanda.trim() || null,
@@ -287,10 +291,26 @@ export function LeadDetailView({
               </div>
               <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
                 {lead.empresa ? `${lead.empresa} · ` : ""}
+                {lead.email ? `${lead.email} · ` : ""}
                 {formatPhoneDisplay(lead.telefone)} · Último contato{" "}
                 {formatRelativeTimeSP(lastContact)} (
                 {formatDateTimeSP(lastContact)})
               </p>
+              {lead.campanha ? (
+                <p className="text-xs text-slate-600 mt-1">{lead.campanha}</p>
+              ) : null}
+              {eventBadgeLabels(lead.eventos_app).length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {eventBadgeLabels(lead.eventos_app).map((label) => (
+                    <span
+                      key={label}
+                      className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-medium text-slate-700"
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               {nextMeetingLabel && (
                 <p className="text-xs font-medium text-[#EA580C] mt-1">
                   Próxima reunião: {nextMeetingLabel}
@@ -504,10 +524,21 @@ export function LeadDetailView({
               </label>
               <input
                 type="text"
-                required
                 value={form.telefone}
                 onChange={(e) => setForm({ ...form, telefone: e.target.value })}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 font-mono focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                E-mail
+              </label>
+              <input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-[#F97316]"
               />
             </div>
 

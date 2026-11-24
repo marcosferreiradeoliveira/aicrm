@@ -7,8 +7,9 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { formatDateTimeSP, formatRelativeTimeSP } from "../lib/date";
+import { formatDateTimeSP, formatRelativeTimeSP, getDayKeySP } from "../lib/date";
 import {
+  eventBadgeLabels,
   exportLeadsToCsv,
   formatPhoneDisplay,
   getLastContactAt,
@@ -20,6 +21,7 @@ import {
 import {
   ETAPAS,
   ETAPA_LABEL,
+  FONTE_LABEL,
   ORIGEM_LABEL,
   SENTIMENTO_LABEL,
   URGENCIA_LABEL,
@@ -57,12 +59,34 @@ export function LeadsListView({
   const [notaFilter, setNotaFilter] = useState<string>("todos");
   const [origemFilter, setOrigemFilter] = useState<string>("todos");
   const [urgenciaFilter, setUrgenciaFilter] = useState<string>("todos");
+  const [campanhaFilter, setCampanhaFilter] = useState<string>("todos");
+  const [fonteFilter, setFonteFilter] = useState<string>("todos");
+  const [produtoFilter, setProdutoFilter] = useState<string>("todos");
+  const [dateField, setDateField] = useState<"created_at" | "imported_at">("created_at");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("recentes");
 
   const segmentosDisponiveis = useMemo(() => {
     const set = new Set<string>();
     for (const l of leads) {
       if (l.segmento?.trim()) set.add(l.segmento.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [leads]);
+
+  const campanhasDisponiveis = useMemo(() => {
+    const set = new Set<string>();
+    for (const lead of leads) {
+      if (lead.campanha?.trim()) set.add(lead.campanha.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [leads]);
+
+  const produtosDisponiveis = useMemo(() => {
+    const set = new Set<string>();
+    for (const lead of leads) {
+      if (lead.produto?.trim()) set.add(lead.produto.trim());
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
   }, [leads]);
@@ -74,7 +98,12 @@ export function LeadsListView({
     sentimentoFilter !== "todos" ||
     notaFilter !== "todos" ||
     origemFilter !== "todos" ||
-    urgenciaFilter !== "todos";
+    urgenciaFilter !== "todos" ||
+    campanhaFilter !== "todos" ||
+    fonteFilter !== "todos" ||
+    produtoFilter !== "todos" ||
+    dateFrom !== "" ||
+    dateTo !== "";
 
   const clearFilters = () => {
     setSearch("");
@@ -84,6 +113,11 @@ export function LeadsListView({
     setNotaFilter("todos");
     setOrigemFilter("todos");
     setUrgenciaFilter("todos");
+    setCampanhaFilter("todos");
+    setFonteFilter("todos");
+    setProdutoFilter("todos");
+    setDateFrom("");
+    setDateTo("");
   };
 
   const filteredLeads = useMemo(() => {
@@ -95,6 +129,8 @@ export function LeadsListView({
           lead.nome,
           lead.empresa,
           lead.telefone,
+          lead.email,
+          lead.campanha,
           lead.segmento,
           lead.demanda,
           lead.responsavel,
@@ -120,6 +156,22 @@ export function LeadsListView({
       }
       if (urgenciaFilter !== "todos" && lead.urgencia !== urgenciaFilter) {
         return false;
+      }
+      if (campanhaFilter !== "todos" && (lead.campanha?.trim() || "") !== campanhaFilter) {
+        return false;
+      }
+      if (fonteFilter !== "todos" && lead.fonte_importacao !== fonteFilter) {
+        return false;
+      }
+      if (produtoFilter !== "todos" && (lead.produto?.trim() || "") !== produtoFilter) {
+        return false;
+      }
+      if (dateFrom || dateTo) {
+        const iso = dateField === "imported_at" ? lead.imported_at : lead.created_at;
+        if (!iso) return false;
+        const day = getDayKeySP(iso);
+        if (dateFrom && day < dateFrom) return false;
+        if (dateTo && day > dateTo) return false;
       }
 
       if (notaFilter === "quente" && lead.nota < 7) return false;
@@ -167,6 +219,12 @@ export function LeadsListView({
     notaFilter,
     origemFilter,
     urgenciaFilter,
+    campanhaFilter,
+    fonteFilter,
+    produtoFilter,
+    dateField,
+    dateFrom,
+    dateTo,
     sortBy,
   ]);
 
@@ -213,7 +271,7 @@ export function LeadsListView({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nome, empresa, telefone, segmento ou demanda..."
+              placeholder="Buscar por nome, e-mail, empresa, telefone, segmento ou demanda..."
               className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-[#F97316]"
             />
           </div>
@@ -331,6 +389,72 @@ export function LeadsListView({
               </option>
             ))}
           </select>
+
+          <select
+            aria-label="Filtrar por campanha"
+            value={campanhaFilter}
+            onChange={(e) => setCampanhaFilter(e.target.value)}
+            className="px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#F97316]"
+          >
+            <option value="todos">Campanha: Todas</option>
+            {campanhasDisponiveis.map((nome) => (
+              <option key={nome} value={nome}>
+                {nome}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filtrar por fonte"
+            value={fonteFilter}
+            onChange={(e) => setFonteFilter(e.target.value)}
+            className="px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#F97316]"
+          >
+            <option value="todos">Fonte: Todas</option>
+            {Object.entries(FONTE_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filtrar por produto"
+            value={produtoFilter}
+            onChange={(e) => setProdutoFilter(e.target.value)}
+            className="px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#F97316]"
+          >
+            <option value="todos">Produto: Todos</option>
+            {produtosDisponiveis.map((nome) => (
+              <option key={nome} value={nome}>
+                {nome}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Campo de data"
+            value={dateField}
+            onChange={(e) => setDateField(e.target.value as "created_at" | "imported_at")}
+            className="px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#F97316]"
+          >
+            <option value="created_at">Data: criação</option>
+            <option value="imported_at">Data: importação</option>
+          </select>
+          <input
+            aria-label="Data inicial"
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#F97316]"
+          />
+          <input
+            aria-label="Data final"
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#F97316]"
+          />
         </div>
       </div>
 
@@ -385,6 +509,21 @@ export function LeadsListView({
                             {lead.empresa ? `${lead.empresa} · ` : ""}
                             {formatPhoneDisplay(lead.telefone)}
                           </div>
+                          {lead.email ? (
+                            <div className="text-xs text-slate-500 truncate">{lead.email}</div>
+                          ) : null}
+                          {lead.campanha ? (
+                            <div className="text-[11px] text-slate-400 truncate">{lead.campanha}</div>
+                          ) : null}
+                          {eventBadgeLabels(lead.eventos_app).length > 0 ? (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {eventBadgeLabels(lead.eventos_app).map((label) => (
+                                <span key={label} className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] text-slate-600">
+                                  {label}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
                           {nextMeetingByLead?.[lead.id] && (
                             <div className="text-[11px] font-medium text-[#EA580C] mt-0.5">
                               Reunião {formatDateTimeSP(nextMeetingByLead[lead.id].inicio)}

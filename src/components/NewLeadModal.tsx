@@ -22,6 +22,7 @@ interface NewLeadModalProps {
 export function NewLeadModal({ onClose, onCreate }: NewLeadModalProps) {
   const [nome, setNome] = useState("");
   const [telefone, setTelefone] = useState("");
+  const [email, setEmail] = useState("");
   const [empresa, setEmpresa] = useState("");
   const [segmento, setSegmento] = useState("");
   const [volume, setVolume] = useState("");
@@ -39,8 +40,12 @@ export function NewLeadModal({ onClose, onCreate }: NewLeadModalProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!nome.trim() || !telefone.trim()) {
-      setError("Nome e telefone (WhatsApp) são obrigatórios.");
+    if (!nome.trim()) {
+      setError("O nome é obrigatório.");
+      return;
+    }
+    if (!telefone.trim() && !email.trim()) {
+      setError("Informe o e-mail ou o telefone.");
       return;
     }
     setSubmitting(true);
@@ -48,6 +53,7 @@ export function NewLeadModal({ onClose, onCreate }: NewLeadModalProps) {
     const res = await onCreate({
       nome,
       telefone,
+      email,
       empresa,
       segmento,
       volume,
@@ -112,15 +118,27 @@ export function NewLeadModal({ onClose, onCreate }: NewLeadModalProps) {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                WhatsApp (único) *
+                WhatsApp
               </label>
               <input
                 type="text"
-                required
                 value={telefone}
                 onChange={(e) => setTelefone(e.target.value)}
                 placeholder="Ex: 5511999990000"
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 font-mono focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                E-mail
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="pessoa@example.com"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-[#F97316]"
               />
             </div>
 

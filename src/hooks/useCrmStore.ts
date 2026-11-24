@@ -21,7 +21,7 @@ import {
   type Membership,
 } from "../lib/crmDb";
 import { auth } from "../lib/firebase";
-import { isExampleLead } from "../lib/leadHelpers";
+import { blankLeadMeta, isExampleLead } from "../lib/leadHelpers";
 import type { AgendaConfig, Agendamento } from "../types/agenda";
 import type {
   CreateLeadInput,
@@ -374,6 +374,8 @@ export function useCrmStore() {
         updated_at: nowIso,
         nome: input.nome.trim(),
         telefone: input.telefone.trim(),
+        ...blankLeadMeta(),
+        email: input.email?.trim().toLowerCase() || null,
         empresa: input.empresa?.trim() || null,
         segmento: input.segmento?.trim() || null,
         demanda: input.demanda?.trim() || null,

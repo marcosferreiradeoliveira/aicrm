@@ -27,7 +27,7 @@ async function tooMany(key: string, limit: number, windowMs: number): Promise<bo
 }
 
 export async function assertRateLimit(
-  kind: "horarios" | "confirmar" | "gerenciar",
+  kind: "horarios" | "confirmar" | "gerenciar" | "ingest",
   ip: string,
   phone?: string,
 ): Promise<void> {
@@ -39,6 +39,8 @@ export async function assertRateLimit(
   } else if (kind === "confirmar") {
     checks.push(tooMany(keyFor("book-ip", ip), 10, hour));
     if (phone) checks.push(tooMany(keyFor("book-phone", phone), 5, day));
+  } else if (kind === "ingest") {
+    checks.push(tooMany(keyFor("ingest", ip), 60, 60 * 1000));
   } else {
     checks.push(tooMany(keyFor("manage", ip), 30, hour));
   }
