@@ -21,14 +21,17 @@ import {
   type Membership,
 } from "../lib/crmDb";
 import { auth } from "../lib/firebase";
+import { fetchConversionEventsConfig } from "../lib/conversionApi";
 import { blankLeadMeta, isExampleLead } from "../lib/leadHelpers";
 import type { AgendaConfig, Agendamento } from "../types/agenda";
-import type {
-  CreateLeadInput,
-  Etapa,
-  Interacao,
-  Lead,
-  TipoInteracao,
+import {
+  DEFAULT_CONVERSION_EVENTS,
+  type ConversionEventDef,
+  type CreateLeadInput,
+  type Etapa,
+  type Interacao,
+  type Lead,
+  type TipoInteracao,
 } from "../types/crm";
 
 export type { CreateLeadInput };
@@ -76,6 +79,9 @@ export function useCrmStore() {
   const [interacoes, setInteracoes] = useState<Interacao[]>([]);
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>([]);
   const [agendaConfig, setAgendaConfig] = useState<AgendaConfig | null>(null);
+  const [conversionEvents, setConversionEvents] = useState<ConversionEventDef[]>(
+    DEFAULT_CONVERSION_EVENTS
+  );
   const [agendaError, setAgendaError] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -135,16 +141,14 @@ export function useCrmStore() {
     setDataLoading(true);
     setError(null);
     try {
-      const data = await fetchCrmData(empresaId);
-      setLeads(data.leads);
-      setInteracoes(data.interacoes);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao carregar os leads."
-      );
-    }
-    try {
-      const [configResult, upcomingResult] = await Promise.all([
+      const [dataResult, configResult, upcomingResult, convEvents] = await Promise.all([
+        fetchCrmData(empresaId).then(
+          (data) => ({ data, error: null as string | null }),
+          (err: unknown) => ({
+            data: null,
+            error: err instanceof Error ? err.message : "Erro ao carregar os leads.",
+          }),
+        ),
         fetchAgendaConfig(empresaId).then(
           (config) => ({ config, error: null as string | null }),
           (err: unknown) => ({
@@ -159,9 +163,16 @@ export function useCrmStore() {
             error: err instanceof Error ? err.message : "Erro ao carregar a agenda.",
           }),
         ),
+        fetchConversionEventsConfig(empresaId),
       ]);
+      if (dataResult.data) {
+        setLeads(dataResult.data.leads);
+        setInteracoes(dataResult.data.interacoes);
+      }
+      if (dataResult.error) setError(dataResult.error);
       setAgendaConfig(configResult.config);
       setAgendamentos(upcomingResult.items);
+      setConversionEvents(convEvents);
       setAgendaError(upcomingResult.error ?? configResult.error);
     } finally {
       setDataLoading(false);
@@ -541,6 +552,8 @@ export function useCrmStore() {
     interacoesByLead,
     agendamentos,
     agendaConfig,
+    conversionEvents,
+    setConversionEvents,
     agendaError,
     dataLoading,
     error,

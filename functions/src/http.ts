@@ -4,6 +4,7 @@ import { ApiError } from "./errors";
 import {
   REGION,
   agendaTokenSecret,
+  brevoApiKey,
   googleClientId,
   oauthClientSecret,
 } from "./params";
@@ -38,7 +39,7 @@ export const agendaHttp = onRequest(
     cors: true,
     invoker: "public",
     timeoutSeconds: 60,
-    secrets: [oauthClientSecret, agendaTokenSecret],
+    secrets: [oauthClientSecret, agendaTokenSecret, brevoApiKey],
   },
   async (req, res) => {
     try {
@@ -47,6 +48,9 @@ export const agendaHttp = onRequest(
       const clientId = googleClientId.value();
       const clientSecret = oauthClientSecret.value();
       const tokenSecret = agendaTokenSecret.value();
+      const mail = {
+        apiKey: brevoApiKey.value(),
+      };
 
       if (parts.length === 1 && parts[0] === "gerenciar" && req.method === "POST") {
         const body = (req.body ?? {}) as Record<string, unknown>;
@@ -71,7 +75,7 @@ export const agendaHttp = onRequest(
       if (parts.length === 2 && parts[1] === "confirmar" && req.method === "POST") {
         const body = (req.body ?? {}) as Record<string, unknown>;
         res.json(
-          await confirmBooking(slug, body, clientIp(req), clientId, clientSecret, tokenSecret),
+          await confirmBooking(slug, body, clientIp(req), clientId, clientSecret, tokenSecret, mail),
         );
         return;
       }

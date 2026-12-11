@@ -1,17 +1,25 @@
 import { useMemo, useState } from "react";
 import { CalendarCheck, Flame, TrendingUp, Users } from "lucide-react";
 import { getDayKeySP, getShortDayLabelSP } from "../lib/date";
+import { getLeadConversionMap, getLeadSourceLabel } from "../lib/conversionApi";
 import { getSentimentEmoji } from "../lib/leadHelpers";
-import { ETAPAS, type Lead, type Sentimento } from "../types/crm";
+import {
+  ETAPAS,
+  type ConversionEventDef,
+  type Lead,
+  type Sentimento,
+} from "../types/crm";
 
 interface DashboardViewProps {
   leads: Lead[];
+  conversionEvents: ConversionEventDef[];
   onSelectLead: (leadId: string) => void;
   onNavigateTab: (tab: "funil" | "lista") => void;
 }
 
 export function DashboardView({
   leads,
+  conversionEvents,
   onSelectLead,
   onNavigateTab,
 }: DashboardViewProps) {
@@ -432,6 +440,92 @@ export function DashboardView({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Funil de conversão por fonte (somente agregados) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="mb-4">
+          <h2 className="font-display text-base font-semibold text-[#10152A]">
+            Funil de conversão por fonte
+          </h2>
+          <p className="text-xs text-slate-500">
+            Comparativo agregado entre canais (leads → eventos do produto e taxa entre etapas)
+          </p>
+        </div>
+        {(() => {
+          const bySource = new Map<string, { source: string; total: number; counts: Record<string, number> }>();
+          for (const lead of leads) {
+            const source = getLeadSourceLabel(lead);
+            const row = bySource.get(source) ?? { source, total: 0, counts: {} };
+            row.total += 1;
+            const conv = getLeadConversionMap(lead);
+            for (const ev of conversionEvents) {
+              if (conv[ev.key]) {
+                row.counts[ev.key] = (row.counts[ev.key] ?? 0) + 1;
+              }
+            }
+            bySource.set(source, row);
+          }
+          const rows = Array.from(bySource.values()).sort((a, b) => b.total - a.total);
+          if (rows.length === 0) {
+            return (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                Nenhum lead registrado ainda.
+              </p>
+            );
+          }
+          return (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs text-slate-500">
+                    <th className="py-2 pr-3 font-medium">Fonte</th>
+                    <th className="py-2 px-3 font-medium text-right">Leads</th>
+                    {conversionEvents.map((ev) => (
+                      <th key={ev.key} className="py-2 px-3 font-medium text-right">
+                        {ev.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {rows.map((row) => (
+                    <tr key={row.source} className="hover:bg-slate-50">
+                      <td className="py-2.5 pr-3 font-medium text-[#10152A]">
+                        {row.source}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                        {row.total}
+                      </td>
+                      {conversionEvents.map((ev, idx) => {
+                        const count = row.counts[ev.key] ?? 0;
+                        const prevCount =
+                          idx === 0
+                            ? row.total
+                            : (row.counts[conversionEvents[idx - 1].key] ?? 0);
+                        const rate =
+                          prevCount > 0 ? Math.round((count / prevCount) * 100) : 0;
+                        return (
+                          <td
+                            key={ev.key}
+                            className="py-2.5 px-3 text-right font-mono tabular-nums"
+                          >
+                            <span className="font-semibold text-[#10152A]">
+                              {count}
+                            </span>
+                            <span className="ml-1.5 text-xs text-slate-500">
+                              ({rate}%)
+                            </span>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

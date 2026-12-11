@@ -37,7 +37,8 @@ rules_version = '2';
 // Members of that company can read. Clients cannot write.
 //
 // Collections closed to all clients: agenda_segredos, agenda_slugs,
-// agenda_travas, rate_limits, ingest_keys, ingest_log.
+// agenda_travas, agenda_eventos, rate_limits, ingest_keys, ingest_log.
+// agenda_paginas is public read. Cloud Functions write it.
 // Cloud Functions use the Admin SDK.
 //
 // Queries the app runs:
@@ -201,6 +202,7 @@ service cloud.firestore {
           'produto',
           'imported_at',
           'eventos_app',
+          'eventos_conversao',
           'anuncio'
         ])
         && isEmpresaId(data.empresa_id)
@@ -241,6 +243,7 @@ service cloud.firestore {
         && isOptionalUtm(data)
         && optInstant(data, 'imported_at')
         && isOptionalEventos(data)
+        && (!('eventos_conversao' in data) || data.eventos_conversao == null || (data.eventos_conversao is map && data.eventos_conversao.size() <= 20))
         && (!('anuncio' in data) || data.anuncio == null || (data.anuncio is map && data.anuncio.size() <= 12))
         && data.etapa in ['novo', 'qualificando', 'reuniao_agendada', 'proposta', 'ganho', 'perdido']
         && data.handoff is bool
@@ -314,6 +317,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /conversion_events_config/{empresaId} {
+      allow read: if isMember() && memberEmpresaId() == empresaId;
+      allow write: if false;
+    }
+
     match /agendamentos/{agendamentoId} {
       allow read: if isMember() && resource.data.empresa_id == memberEmpresaId();
       allow write: if false;
@@ -324,6 +332,15 @@ service cloud.firestore {
     }
 
     match /agenda_slugs/{slug} {
+      allow read, write: if false;
+    }
+
+    match /agenda_paginas/{slug} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /agenda_eventos/{eventoId} {
       allow read, write: if false;
     }
 
@@ -340,6 +357,14 @@ service cloud.firestore {
     }
 
     match /ingest_log/{logId} {
+      allow read, write: if false;
+    }
+
+    match /webhooks_config/{empresaId} {
+      allow read, write: if false;
+    }
+
+    match /webhook_logs/{logId} {
       allow read, write: if false;
     }
 

@@ -18,6 +18,7 @@ import {
   isHandoffSemResposta,
   isHotLeadStale24h,
 } from "../lib/leadHelpers";
+import { getLeadConversionMap } from "../lib/conversionApi";
 import {
   ETAPAS,
   ETAPA_LABEL,
@@ -25,6 +26,7 @@ import {
   ORIGEM_LABEL,
   SENTIMENTO_LABEL,
   URGENCIA_LABEL,
+  type ConversionEventDef,
   type Interacao,
   type Lead,
 } from "../types/crm";
@@ -33,6 +35,7 @@ import type { Agendamento } from "../types/agenda";
 interface LeadsListViewProps {
   leads: Lead[];
   interacoesByLead: Record<string, Interacao[]>;
+  conversionEvents: ConversionEventDef[];
   nextMeetingByLead?: Record<string, Agendamento>;
   onSelectLead: (leadId: string) => void;
   onOpenNewLead: () => void;
@@ -48,12 +51,14 @@ type SortOption =
 export function LeadsListView({
   leads,
   interacoesByLead,
+  conversionEvents,
   nextMeetingByLead,
   onSelectLead,
   onOpenNewLead,
 }: LeadsListViewProps) {
   const [search, setSearch] = useState("");
   const [etapaFilter, setEtapaFilter] = useState<string>("todos");
+  const [eventoFilter, setEventoFilter] = useState<string>("todos");
   const [segmentoFilter, setSegmentoFilter] = useState<string>("todos");
   const [sentimentoFilter, setSentimentoFilter] = useState<string>("todos");
   const [notaFilter, setNotaFilter] = useState<string>("todos");
@@ -108,6 +113,7 @@ export function LeadsListView({
   const clearFilters = () => {
     setSearch("");
     setEtapaFilter("todos");
+    setEventoFilter("todos");
     setSegmentoFilter("todos");
     setSentimentoFilter("todos");
     setNotaFilter("todos");
@@ -142,6 +148,19 @@ export function LeadsListView({
       }
 
       if (etapaFilter !== "todos" && lead.etapa !== etapaFilter) return false;
+      if (eventoFilter !== "todos") {
+        const convMap = getLeadConversionMap(lead);
+        const keys = Object.keys(convMap);
+        if (eventoFilter === "qualquer" && keys.length === 0) return false;
+        if (eventoFilter === "nenhum" && keys.length > 0) return false;
+        if (
+          eventoFilter !== "qualquer" &&
+          eventoFilter !== "nenhum" &&
+          !convMap[eventoFilter]
+        ) {
+          return false;
+        }
+      }
       if (
         segmentoFilter !== "todos" &&
         (lead.segmento?.trim() || "") !== segmentoFilter
@@ -214,6 +233,7 @@ export function LeadsListView({
     interacoesByLead,
     search,
     etapaFilter,
+    eventoFilter,
     segmentoFilter,
     sentimentoFilter,
     notaFilter,
@@ -332,6 +352,22 @@ export function LeadsListView({
             {segmentosDisponiveis.map((seg) => (
               <option key={seg} value={seg}>
                 {seg}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filtrar por evento de conversão"
+            value={eventoFilter}
+            onChange={(e) => setEventoFilter(e.target.value)}
+            className="px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#F97316]"
+          >
+            <option value="todos">Conversão: Todas</option>
+            <option value="qualquer">Com qualquer evento</option>
+            <option value="nenhum">Sem eventos</option>
+            {conversionEvents.map((ev) => (
+              <option key={ev.key} value={ev.key}>
+                {ev.label}
               </option>
             ))}
           </select>

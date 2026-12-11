@@ -36,6 +36,17 @@ E-mail ou telefone é obrigatório para criar um lead. `telefone` aceita o alias
   "meta_lead_id": "id Meta",
   "form_id": "2676226939481394",
   "utm": { "source": "", "medium": "", "campaign": "", "content": "", "term": "" },
+  "segmento": "cultura",
+  "demanda": "Avaliação grátis de projeto cultural. Já inscreveu em edital: não.",
+  "responsavel": "Oraculo Cultural",
+  "proximo_passo": "Verificar se fez cadastro e a primeira avaliação no app",
+  "urgencia": "media",
+  "anuncio": {
+    "nome": "prova_avaliacao - form",
+    "conjunto": "BR 25-55 aberto - form",
+    "formulario": "Avaliação grátis - Nov26-copy",
+    "plataforma": "ig"
+  },
   "etapa": "novo",
   "estagio": "lead",
   "evento": "cadastro",
@@ -69,7 +80,9 @@ A origem do primeiro toque permanece, exceto quando o valor atual é `outro`. Ca
 
 | Origem no n8n | Campos |
 | --- | --- |
-| Formulário da Meta | `origem=meta_ads`, `fonte_importacao=meta_form`, `estagio=lead` |
+| Formulário da Meta | `origem=meta_ads`, `fonte_importacao=meta_form`, `estagio=lead`, `segmento=cultura` |
+
+A planilha não tem UTM. `anuncio` guarda nome, conjunto, formulário e plataforma (`ig` ou `fb`). A demanda junta as respostas do formulário. Empresa e volume ficam vazios. `urgencia=alta` só quando a pessoa diz que tem projeto pronto nos próximos 60 dias.
 | Brevo `ORACULO_CADASTRO_AT` | `evento=cadastro` |
 | Brevo `ORACULO_PRIMEIRA_AVALIACAO_AT` | `evento=primeira_avaliacao` |
 | Pago, atributo ou Stripe | `evento=pagante` |

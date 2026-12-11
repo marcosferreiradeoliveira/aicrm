@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { BookingPageEditor } from "./BookingPageEditor";
+import { BookingPublicView } from "./BookingPublicView";
+import { ConversionEventsSettings } from "./ConversionEventsSettings";
+import { WebhookSettingsSection } from "./WebhookSettingsSection";
 import {
   callableError,
   saveAgendaConfig,
   startGoogleConnect,
 } from "../lib/agendaAdminApi";
-import type { AgendaConfig } from "../types/agenda";
-import type { Papel } from "../types/crm";
+import { emptyBookingPage, presentBookingPage, withOccupancy } from "../lib/bookingPage";
+import { uploadAgendaImage } from "../lib/bookingUpload";
+import type { AgendaConfig, BookingPage } from "../types/agenda";
+import type { ConversionEventDef, Papel } from "../types/crm";
 
 interface SettingsViewProps {
   empresaId: string;
@@ -15,8 +21,19 @@ interface SettingsViewProps {
   isDemoMode: boolean;
   agendaConfig: AgendaConfig | null;
   agendaNotice: string | null;
+  conversionEvents: ConversionEventDef[];
+  onConversionEventsSaved: (next: ConversionEventDef[]) => void;
   onSaved: () => void;
 }
+
+const PREVIEW_SLOTS = [
+  "2026-11-27T12:00:00.000Z",
+  "2026-11-27T13:00:00.000Z",
+  "2026-11-27T14:00:00.000Z",
+  "2026-11-27T15:00:00.000Z",
+  "2026-11-27T16:00:00.000Z",
+  "2026-11-27T17:00:00.000Z",
+];
 
 const DAY_OPTIONS = [
   { id: 1, label: "Seg" },
@@ -33,6 +50,7 @@ interface AgendaForm {
   titulo: string;
   descricao: string;
   logoUrl: string;
+  pagina: BookingPage;
   duracaoMin: number;
   dias: number[];
   horaInicio: string;
@@ -52,6 +70,7 @@ function formFrom(config: AgendaConfig | null): AgendaForm {
     titulo: text(config?.titulo, "Conversa de 30 minutos"),
     descricao: config?.descricao ?? "",
     logoUrl: config?.logoUrl ?? "",
+    pagina: config?.pagina ?? emptyBookingPage(),
     duracaoMin: config?.duracaoMin || 30,
     dias: config?.dias?.length ? config.dias : [1, 2, 3, 4, 5],
     horaInicio: text(config?.horaInicio, "09:00"),
@@ -69,6 +88,8 @@ export function SettingsView({
   isDemoMode,
   agendaConfig,
   agendaNotice,
+  conversionEvents,
+  onConversionEventsSaved,
   onSaved,
 }: SettingsViewProps) {
   const [copied, setCopied] = useState(false);
@@ -77,6 +98,9 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [previewDay, setPreviewDay] = useState("2026-11-27");
+  const [previewSlot, setPreviewSlot] = useState("");
   const isOwner = papel === "dono";
 
   useEffect(() => {
@@ -105,13 +129,56 @@ export function SettingsView({
     setSaving(true);
     setFeedback(null);
     try {
-      await saveAgendaConfig(form);
+      const pagina: BookingPage = {
+        ...form.pagina,
+        agendaItems: form.pagina.agendaItems.filter((item) => item.title.trim()),
+        socialProof: form.pagina.socialProof.filter((item) => item.label.trim() || item.imageUrl.trim()),
+        preBookingQuestions: form.pagina.preBookingQuestions
+          .filter((item) => item.label.trim())
+          .map((item) => ({
+            ...item,
+            options: item.options.map((option) => option.trim()).filter(Boolean),
+          })),
+      };
+      await saveAgendaConfig({ ...form, pagina });
       setFeedback("Agenda salva.");
       onSaved();
     } catch (error) {
       setFeedback(callableError(error));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const upload = async (file: File, target: string) => {
+    if (isDemoMode || !empresaId) return;
+    setUploading(target);
+    setFeedback(null);
+    try {
+      const url = await uploadAgendaImage(empresaId, target, file);
+      if (target === "logo") {
+        setForm((current) => ({ ...current, logoUrl: url }));
+      } else if (target === "host") {
+        setForm((current) => ({
+          ...current,
+          pagina: { ...current.pagina, hostPhotoUrl: url },
+        }));
+      } else if (target.startsWith("proof-")) {
+        const index = Number(target.slice("proof-".length));
+        setForm((current) => ({
+          ...current,
+          pagina: {
+            ...current.pagina,
+            socialProof: current.pagina.socialProof.map((item, itemIndex) =>
+              itemIndex === index ? { ...item, imageUrl: url } : item,
+            ),
+          },
+        }));
+      }
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Não foi possível enviar a imagem.");
+    } finally {
+      setUploading(null);
     }
   };
 
@@ -128,7 +195,7 @@ export function SettingsView({
   };
 
   return (
-    <section className="max-w-2xl space-y-6">
+    <section className="max-w-6xl space-y-6">
       <div>
         <h1 className="font-display text-2xl font-semibold text-[#10152A]">
           Configurações
@@ -180,6 +247,7 @@ export function SettingsView({
         </div>
       </div>
 
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
       <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
         <div>
           <h2 className="font-display text-lg font-semibold text-[#10152A]">Agenda pública</h2>
@@ -280,15 +348,14 @@ export function SettingsView({
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
               />
             </label>
-            <label className="block text-sm">
-              <span className="text-slate-600">Logo (URL https)</span>
-              <input
-                value={form.logoUrl}
-                onChange={(event) => setForm({ ...form, logoUrl: event.target.value })}
-                placeholder="https://"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
-              />
-            </label>
+            <BookingPageEditor
+              pagina={form.pagina}
+              logoUrl={form.logoUrl}
+              uploading={uploading}
+              onLogoUrl={(logoUrl) => setForm({ ...form, logoUrl })}
+              onChange={(pagina) => setForm({ ...form, pagina })}
+              onPickImage={(file, target) => void upload(file, target)}
+            />
 
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm">
@@ -400,6 +467,48 @@ export function SettingsView({
         )}
         {feedback && <p className="text-sm text-[#10152A]">{feedback}</p>}
       </div>
+      {!isDemoMode && isOwner && (
+        <aside className="lg:sticky lg:top-4 h-[85vh] overflow-auto rounded-[28px] border border-slate-300 bg-slate-100">
+          <BookingPublicView
+            empresaNome={empresaNome || "Sua empresa"}
+            logoUrl={form.logoUrl}
+            duracaoMin={form.duracaoMin || 30}
+            pagina={presentBookingPage(form.pagina, {
+              titulo: form.titulo,
+              descricao: form.descricao,
+              empresaNome: empresaNome || "Sua empresa",
+            })}
+            googleConectado
+            days={[{ data: previewDay, horarios: PREVIEW_SLOTS }]}
+            selectedDay={previewDay}
+            selectedSlot={previewSlot}
+            grade={withOccupancy(PREVIEW_SLOTS)}
+            showAllSlots={false}
+            nome=""
+            telefone=""
+            email=""
+            respostas={{}}
+            submitting={false}
+            error={null}
+            onSelectDay={setPreviewDay}
+            onSelectSlot={setPreviewSlot}
+            onShowAllSlots={() => undefined}
+            onNome={() => undefined}
+            onTelefone={() => undefined}
+            onEmail={() => undefined}
+            onResposta={() => undefined}
+            onSubmit={() => undefined}
+          />
+        </aside>
+      )}
+      </div>
+      <ConversionEventsSettings
+        events={conversionEvents}
+        isOwner={isOwner}
+        isDemoMode={isDemoMode}
+        onSaved={onConversionEventsSaved}
+      />
+      <WebhookSettingsSection isOwner={isOwner} isDemoMode={isDemoMode} />
     </section>
   );
 }

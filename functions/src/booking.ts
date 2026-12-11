@@ -2,7 +2,8 @@ import { Timestamp, type DocumentData, type DocumentSnapshot } from "firebase-ad
 import { db } from "./admin";
 import { ApiError } from "./errors";
 import { createMeetEvent, deleteEvent, patchEvent, queryFreeBusy } from "./google";
-import { appUrl } from "./params";
+import { sendBookingEmails } from "./brevo";
+import { appUrl, brevoSenderEmail, brevoSenderName } from "./params";
 import { assertRateLimit } from "./rateLimit";
 import {
   buildSlots,
@@ -12,6 +13,7 @@ import {
   type Range,
 } from "./slots";
 import { readManageToken, signManageToken } from "./tokens";
+import { presentPage, readStoredPage, type PublicPage } from "./bookingPage";
 import {
   ETAPAS,
   ORIGENS,
@@ -36,6 +38,7 @@ export interface StoredAgenda extends AgendaHours {
   fuso: string;
   googleConectado: boolean;
   googleEmail: string;
+  pagina: PublicPage;
 }
 
 function siteUrl(): string {
@@ -62,6 +65,7 @@ function readConfig(empresaId: string, data: DocumentData): StoredAgenda {
     janelaDias: Number(data.janela_dias ?? 14),
     googleConectado: data.google_conectado === true,
     googleEmail: String(data.google_email ?? ""),
+    pagina: readStoredPage(data.pagina),
   };
 }
 
@@ -157,6 +161,11 @@ export async function publicProfile(slug: string) {
     duracaoMin: config.duracaoMin,
     fuso: config.fuso,
     googleConectado: config.googleConectado,
+    pagina: presentPage(config.pagina, {
+      titulo: config.titulo,
+      descricao: config.descricao,
+      empresaNome,
+    }),
   };
 }
 
@@ -206,6 +215,7 @@ function eventText(input: {
 async function findLead(
   empresaId: string,
   phone: string,
+  email: string,
   leadId: string,
 ): Promise<DocumentSnapshot | null> {
   if (leadId) {
@@ -221,7 +231,48 @@ async function findLead(
       .get();
     if (!found.empty) return found.docs[0];
   }
+  if (email) {
+    const byEmail = await db
+      .collection("leads")
+      .where("empresa_id", "==", empresaId)
+      .where("email", "==", email)
+      .limit(1)
+      .get();
+    if (!byEmail.empty) return byEmail.docs[0];
+  }
   return null;
+}
+
+function trackingOf(body: Record<string, unknown>): { campanha: string; utm: Record<string, string> | null } {
+  const utm: Record<string, string> = {};
+  const raw = body.utm && typeof body.utm === "object" ? (body.utm as Record<string, unknown>) : {};
+  for (const key of ["source", "medium", "campaign", "content", "term"]) {
+    const value = clipText(raw[key] ?? body[`utm_${key}`], 180);
+    if (value) utm[key] = value;
+  }
+  const src = clipText(body.src, 80);
+  return { campanha: utm.campaign || src, utm: Object.keys(utm).length ? utm : null };
+}
+
+function answersText(
+  body: Record<string, unknown>,
+  questions: PublicPage["preBookingQuestions"],
+): string {
+  const raw = body.respostas && typeof body.respostas === "object"
+    ? (body.respostas as Record<string, unknown>)
+    : {};
+  const lines: string[] = [];
+  for (const question of questions) {
+    const answer = clipText(raw[question.id], 500);
+    if (question.required && !answer) {
+      throw new ApiError(400, `Responda: ${question.label}`);
+    }
+    if (question.type === "opcoes" && answer && !question.options.includes(answer)) {
+      throw new ApiError(400, `Escolha uma opção em: ${question.label}`);
+    }
+    if (answer) lines.push(`${question.label}: ${answer}`);
+  }
+  return lines.join("\n").slice(0, 4000);
 }
 
 export async function confirmBooking(
@@ -231,6 +282,7 @@ export async function confirmBooking(
   clientId: string,
   clientSecret: string,
   tokenSecret: string,
+  mail?: { apiKey: string },
 ) {
   const nome = requireText(body.nome, 120, "o nome");
   const phone = normalizePhone(body.telefone ?? body.tel);
@@ -239,9 +291,11 @@ export async function confirmBooking(
   const pedido = clipText(body.mensagem ?? body.pedido, 2000);
   const leadHint = clipText(body.leadId ?? body.lead, 128);
   const inicio = parseInicio(body.inicio);
+  const tracking = trackingOf(body);
   await assertRateLimit("confirmar", ip, phone);
 
-  const { config } = await loadBySlug(slug);
+  const { config, empresaNome } = await loadBySlug(slug);
+  const respostas = answersText(body, config.pagina.preBookingQuestions);
   const auth = googleAuth(clientId, clientSecret);
   const busy = await busyRanges(config, auth.clientId, auth.clientSecret);
   if (!slotExists(config, busy, inicio)) {
@@ -285,8 +339,12 @@ export async function confirmBooking(
       empresaId: config.empresaId,
       nome,
       phone,
+      email,
       empresa,
       pedido,
+      respostas,
+      campanha: tracking.campanha,
+      utm: tracking.utm,
       inicio,
       leadHint,
       meetLink: event.meetLink,
@@ -305,6 +363,52 @@ export async function confirmBooking(
       convidado_telefone: phone,
       criado_em: now,
     });
+
+    const page = presentPage(config.pagina, {
+      titulo: config.titulo,
+      descricao: config.descricao,
+      empresaNome,
+    });
+    let emailStatus: "enviado" | "falhou" | "pulado" = "pulado";
+    let lembreteStatus: "agendado" | "pulado" | "falhou" = "pulado";
+    if (mail?.apiKey) {
+      try {
+        const sent = await sendBookingEmails({
+          toEmail: email,
+          toName: nome,
+          titulo: config.titulo,
+          hostName: page.hostName,
+          duracaoMin: config.duracaoMin,
+          inicio,
+          fim,
+          meetLink: event.meetLink,
+          manageUrl: url,
+          confirmationText: page.confirmationText,
+          apiKey: mail.apiKey,
+          senderEmail: brevoSenderEmail.value(),
+          senderName: brevoSenderName.value(),
+        });
+        emailStatus = sent.confirmacao ? "enviado" : "pulado";
+        lembreteStatus = sent.lembrete ? "agendado" : "pulado";
+      } catch (error) {
+        emailStatus = "falhou";
+        lembreteStatus = "falhou";
+        console.error("Falha ao enviar e-mail da agenda via Brevo", error);
+      }
+    }
+    await db.collection("agenda_eventos").add({
+      empresa_id: config.empresaId,
+      lead_id: leadId,
+      agendamento_id: agendamentoRef.id,
+      tipo: "confirmacao_email",
+      email,
+      nome,
+      inicio: Timestamp.fromDate(inicio),
+      status: emailStatus,
+      lembrete: lembreteStatus,
+      created_at: now,
+    });
+
     return {
       inicio: inicio.toISOString(),
       fim: fim.toISOString(),
@@ -329,8 +433,12 @@ async function upsertLead(input: {
   empresaId: string;
   nome: string;
   phone: string;
+  email: string;
   empresa: string;
   pedido: string;
+  respostas: string;
+  campanha: string;
+  utm: Record<string, string> | null;
   inicio: Date;
   leadHint: string;
   meetLink: string;
@@ -342,30 +450,47 @@ async function upsertLead(input: {
     `${passo}.`,
     `Google Meet: ${input.meetLink}`,
     input.pedido ? `Pedido: ${input.pedido}` : "",
+    input.respostas,
   ]
     .filter(Boolean)
     .join("\n")
     .slice(0, 4000);
-  const existing = await findLead(input.empresaId, input.phone, input.leadHint);
+  const existing = await findLead(input.empresaId, input.phone, input.email, input.leadHint);
   let leadId: string;
   if (existing) {
     leadId = existing.id;
+    const data = existing.data() ?? {};
     const patch: Record<string, unknown> = {
       nome: input.nome,
       telefone: input.phone,
       etapa,
-      origem: origemMantida(existing.data()?.origem),
+      origem: origemMantida(data.origem),
       proximo_passo: passo,
       data_proximo_passo: Timestamp.fromDate(input.inicio),
       updated_at: now,
     };
     if (input.empresa) patch.empresa = input.empresa;
+    if (input.email && !String(data.email ?? "").trim()) patch.email = input.email;
+    if (input.campanha && !String(data.campanha ?? "").trim()) patch.campanha = input.campanha;
+    if (input.utm) {
+      const current = data.utm && typeof data.utm === "object" ? (data.utm as Record<string, unknown>) : {};
+      const next = { ...current };
+      let changed = false;
+      for (const [key, value] of Object.entries(input.utm)) {
+        if (!String(current[key] ?? "").trim()) {
+          next[key] = value;
+          changed = true;
+        }
+      }
+      if (changed) patch.utm = next;
+    }
     await existing.ref.update(patch);
   } else {
     const created = await db.collection("leads").add({
       empresa_id: input.empresaId,
       nome: input.nome,
       telefone: input.phone,
+      email: input.email || null,
       empresa: input.empresa || null,
       segmento: null,
       demanda: input.pedido ? input.pedido.slice(0, 500) : null,
@@ -375,6 +500,8 @@ async function upsertLead(input: {
       nota: 0,
       origem: assertEnum("site", ORIGENS, "origem"),
       etapa,
+      campanha: input.campanha || null,
+      utm: input.utm,
       resumo: null,
       handoff: false,
       proximo_passo: passo,

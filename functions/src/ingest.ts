@@ -9,6 +9,7 @@ import {
   ETAPAS,
   FONTES_IMPORTACAO,
   ORIGENS,
+  URGENCIAS,
   clipText,
   normalizeEmail,
   optionalPhone,
@@ -225,6 +226,8 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
   }
   const incomingOrigem = optionalChoice(body.origem, ORIGENS, "origem");
   const fonte = optionalChoice(body.fonte_importacao, FONTES_IMPORTACAO, "fonte_importacao");
+  const urgencia = optionalChoice(body.urgencia, URGENCIAS, "urgencia");
+  const anuncio = readIncomingAnuncio(body.anuncio);
   const ocorrido = parseWhen(body.ocorrido_em, "ocorrido_em");
 
   const eventTimes = new Map<EventKey, Date>();
@@ -281,17 +284,17 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
     patch.telefone = phone;
     patch.telefone_normalizado = phone;
     patch.email = email || null;
-    patch.empresa = null;
-    patch.segmento = null;
-    patch.demanda = null;
-    patch.volume = null;
-    patch.urgencia = "media";
+    patch.empresa = clipText(body.empresa, 160) || null;
+    patch.segmento = clipText(body.segmento, 80) || null;
+    patch.demanda = clipText(body.demanda, 500) || null;
+    patch.volume = clipText(body.volume, 80) || null;
+    patch.urgencia = urgencia ?? "media";
     patch.sentimento = "neutro";
     patch.nota = 5;
     patch.handoff = false;
-    patch.proximo_passo = null;
+    patch.proximo_passo = clipText(body.proximo_passo, 300) || null;
     patch.data_proximo_passo = null;
-    patch.responsavel = null;
+    patch.responsavel = clipText(body.responsavel, 80) || null;
     patch.origem = incomingOrigem ?? "outro";
     patch.etapa = stage.etapa;
     patch.fonte_importacao = fonte;
@@ -300,7 +303,7 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
     patch.campanha = clipText(body.campanha, 180) || null;
     patch.produto = clipText(body.produto, 80) || null;
     patch.resumo = clipText(body.resumo, 2000) || null;
-    patch.anuncio = null;
+    patch.anuncio = anuncio;
     const utm = readIncomingUtm(body.utm);
     patch.utm = utm;
   } else {
@@ -316,6 +319,20 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
     fill("form_id", String(body.form_id ?? ""), 40);
     fill("meta_lead_id", metaLeadId, 80);
     fill("fonte_importacao", fonte ?? "", 40);
+    fill("empresa", String(body.empresa ?? ""), 160);
+    fill("segmento", String(body.segmento ?? ""), 80);
+    fill("demanda", String(body.demanda ?? ""), 500);
+    fill("volume", String(body.volume ?? ""), 80);
+    fill("proximo_passo", String(body.proximo_passo ?? ""), 300);
+    fill("responsavel", String(body.responsavel ?? ""), 80);
+    if (urgencia && urgenciaRank(urgencia) > urgenciaRank(textOf(data, "urgencia"))) {
+      patch.urgencia = urgencia;
+      atualizado.push("urgencia");
+    }
+    if (anuncio && !hasAnuncio(data.anuncio)) {
+      patch.anuncio = anuncio;
+      atualizado.push("anuncio");
+    }
     if (!textOf(data, "resumo") && clipText(body.resumo, 2000)) {
       patch.resumo = clipText(body.resumo, 2000);
       atualizado.push("resumo");
@@ -374,6 +391,33 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
 function chooseOrigem(current: Origem | null, incoming: Origem | null): Origem {
   if (!current || current === "outro") return incoming ?? current ?? "outro";
   return current;
+}
+
+function urgenciaRank(value: string): number {
+  if (value === "baixa") return 0;
+  if (value === "media") return 1;
+  if (value === "alta") return 2;
+  return -1;
+}
+
+function hasAnuncio(value: unknown): boolean {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length);
+}
+
+function readIncomingAnuncio(value: unknown): Record<string, string> | null {
+  if (value == null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new ApiError(400, "Valor inválido em anuncio.");
+  }
+  const out: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const name = clipText(key, 40);
+    const text = clipText(item, 200);
+    if (!name || !text || name in out) continue;
+    if (Object.keys(out).length >= 12) break;
+    out[name] = text;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function readIncomingUtm(value: unknown): Record<string, string> | null {

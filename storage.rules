@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function member() {
+      return firestore.get(/databases/(default)/documents/membros/$(request.auth.uid)).data;
+    }
+
+    match /empresas/{empresaId}/agenda/{file} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && member().empresa_id == empresaId
+        && member().papel == "dono"
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

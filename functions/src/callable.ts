@@ -10,6 +10,7 @@ import {
   oauthRedirectUri,
 } from "./params";
 import { signOauthState } from "./tokens";
+import { pageForStorage, publicPageDoc } from "./bookingPage";
 import {
   clipText,
   intInRange,
@@ -67,12 +68,15 @@ export const agendaSalvarConfig = onCall({ region: REGION, cors: true }, async (
       "A antecedência",
     );
     const janelaDias = intInRange(data.janelaDias ?? data.janela_dias, 1, 60, "A janela");
+    const pagina = data.pagina == null ? null : pageForStorage(data.pagina);
 
     await db.runTransaction(async (tx) => {
       const slugRef = db.collection("agenda_slugs").doc(slug);
       const configRef = db.collection("agenda_config").doc(empresaId);
+      const empresaRef = db.collection("empresas").doc(empresaId);
       const slugSnap = await tx.get(slugRef);
       const configSnap = await tx.get(configRef);
+      const empresaSnap = await tx.get(empresaRef);
       if (slugSnap.exists && slugSnap.data()?.empresa_id !== empresaId) {
         throw new ApiError(409, "Esse link público já está em uso.");
       }
@@ -80,6 +84,7 @@ export const agendaSalvarConfig = onCall({ region: REGION, cors: true }, async (
       if (oldSlug && oldSlug !== slug) {
         tx.delete(db.collection("agenda_slugs").doc(oldSlug));
       }
+      const storedPage = pagina ?? configSnap.data()?.pagina ?? null;
       tx.set(slugRef, { empresa_id: empresaId });
       tx.set(
         configRef,
@@ -97,9 +102,22 @@ export const agendaSalvarConfig = onCall({ region: REGION, cors: true }, async (
           intervalo_min: intervaloMin,
           antecedencia_horas: antecedenciaHoras,
           janela_dias: janelaDias,
+          ...(storedPage ? { pagina: storedPage } : {}),
         },
         { merge: true },
       );
+      if (storedPage && typeof storedPage === "object") {
+        tx.set(
+          db.collection("agenda_paginas").doc(slug),
+          publicPageDoc({
+            empresaNome: String(empresaSnap.data()?.nome ?? titulo),
+            titulo,
+            descricao,
+            logoUrl,
+            pagina: storedPage as Record<string, unknown>,
+          }),
+        );
+      }
     });
     return { slug };
   } catch (error) {

@@ -1,4 +1,5 @@
 import { getFunctions, httpsCallable } from "firebase/functions";
+import type { BookingPage } from "../types/agenda";
 import { app } from "./firebase";
 
 const functions = getFunctions(app, "southamerica-east1");
@@ -15,6 +16,7 @@ export async function saveAgendaConfig(input: {
   intervaloMin: number;
   antecedenciaHoras: number;
   janelaDias: number;
+  pagina: BookingPage;
 }): Promise<void> {
   const call = httpsCallable<typeof input, { slug: string }>(functions, "agendaSalvarConfig");
   await call(input);

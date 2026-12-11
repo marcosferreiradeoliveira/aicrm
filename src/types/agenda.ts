@@ -1,8 +1,50 @@
+export interface BrandColors {
+  primary: string;
+  secondary: string;
+  background: string;
+  text: string;
+}
+
+export interface AgendaItem {
+  title: string;
+  description: string;
+}
+
+export interface SocialProofItem {
+  type: "logo" | "texto";
+  label: string;
+  imageUrl: string;
+}
+
+export interface BookingQuestion {
+  id: string;
+  label: string;
+  type: "texto" | "opcoes";
+  options: string[];
+  required: boolean;
+}
+
+export interface BookingPage {
+  headline: string;
+  subheadline: string;
+  hostName: string;
+  hostRole: string;
+  hostPhotoUrl: string;
+  brandColors: BrandColors;
+  agendaItems: AgendaItem[];
+  socialProof: SocialProofItem[];
+  preBookingQuestions: BookingQuestion[];
+  confirmationText: string;
+  whatsappNotice: string;
+  maxSlotsPerDay: number | null;
+}
+
 export interface AgendaConfig {
   slug: string;
   titulo: string;
   descricao: string;
   logoUrl: string;
+  pagina: BookingPage;
   duracaoMin: number;
   dias: number[];
   horaInicio: string;
@@ -34,6 +76,7 @@ export interface PublicAgenda {
   duracaoMin: number;
   fuso: string;
   googleConectado: boolean;
+  pagina: BookingPage;
 }
 
 export interface AgendaDay {

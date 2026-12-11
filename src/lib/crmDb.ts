@@ -16,6 +16,7 @@ import {
 import { db } from "./firebase";
 import { blankLeadMeta, isExampleLead, phoneDigits } from "./leadHelpers";
 import type { AgendaConfig, Agendamento } from "../types/agenda";
+import { bookingPageFromRaw, emptyBookingPage } from "./bookingPage";
 import type {
   CreateLeadInput,
   Etapa,
@@ -124,6 +125,16 @@ function writeUtm(value: LeadUtm | null): LeadUtm | null {
   return Object.keys(utm).length ? utm : null;
 }
 
+function readEventosConversao(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const out: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const iso = asOptionalIso(val);
+    if (iso) out[key] = iso;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function writeEventos(value: EventosApp | null): Record<string, Timestamp> | null {
   if (!value) return null;
   const out: Record<string, Timestamp> = {};
@@ -191,6 +202,7 @@ function leadFromDoc(id: string, data: DocumentData): Lead {
     produto: textOrNull(data.produto),
     imported_at: asOptionalIso(data.imported_at),
     eventos_app: readEventos(data.eventos_app),
+    eventos_conversao: readEventosConversao(data.eventos_conversao),
     anuncio: readAnuncio(data.anuncio),
     resumo: textOrNull(data.resumo),
     handoff: Boolean(data.handoff),
@@ -655,6 +667,7 @@ export function agendaConfigFromDoc(data: DocumentData): AgendaConfig {
     titulo: String(data.titulo ?? ""),
     descricao: String(data.descricao ?? ""),
     logoUrl: String(data.logo_url ?? ""),
+    pagina: data.pagina ? bookingPageFromRaw(data.pagina) : emptyBookingPage(),
     duracaoMin: Number(data.duracao_min ?? 30),
     dias: numberList(data.dias, [1, 2, 3, 4, 5]),
     horaInicio: String(data.hora_inicio ?? "09:00"),

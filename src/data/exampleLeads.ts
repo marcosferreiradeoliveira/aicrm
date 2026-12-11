@@ -14,6 +14,7 @@ type ExampleLead = Omit<
   | "produto"
   | "imported_at"
   | "eventos_app"
+  | "eventos_conversao"
   | "anuncio"
 >;
 

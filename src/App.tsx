@@ -46,6 +46,8 @@ export default function App() {
     interacoesByLead,
     agendamentos,
     agendaConfig,
+    conversionEvents,
+    setConversionEvents,
     agendaError,
     dataLoading,
     error,
@@ -444,6 +446,7 @@ export default function App() {
             <LeadDetailView
               lead={selectedLead}
               interacoes={interacoesByLead[selectedLead.id] ?? []}
+              conversionEvents={conversionEvents}
               bookingUrl={
                 agendaConfig?.slug
                   ? bookingLink(agendaConfig.slug, {
@@ -467,6 +470,7 @@ export default function App() {
           ) : activeTab === "painel" ? (
             <DashboardView
               leads={leads}
+              conversionEvents={conversionEvents}
               onSelectLead={handleSelectLead}
               onNavigateTab={(t) => handleSelectTab(t)}
             />
@@ -485,6 +489,8 @@ export default function App() {
               isDemoMode={isDemoMode}
               agendaConfig={agendaConfig}
               agendaNotice={agendaNotice}
+              conversionEvents={conversionEvents}
+              onConversionEventsSaved={setConversionEvents}
               onSaved={() => void refreshData()}
             />
           ) : activeTab === "funil" ? (
@@ -499,6 +505,7 @@ export default function App() {
             <LeadsListView
               leads={leads}
               interacoesByLead={interacoesByLead}
+              conversionEvents={conversionEvents}
               nextMeetingByLead={nextMeetingByLead}
               onSelectLead={handleSelectLead}
               onOpenNewLead={() => setNewLeadOpen(true)}

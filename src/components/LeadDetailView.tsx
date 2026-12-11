@@ -28,6 +28,8 @@ import {
   isHandoffSemResposta,
   isHotLeadStale24h,
 } from "../lib/leadHelpers";
+import { auth } from "../lib/firebase";
+import { getLeadConversionMap } from "../lib/conversionApi";
 import {
   ETAPAS,
   ORIGEM_LABEL,
@@ -35,6 +37,7 @@ import {
   TIPO_INTERACAO_LABEL,
   URGENCIA_LABEL,
   type AiLeadSuggestion,
+  type ConversionEventDef,
   type Etapa,
   type Interacao,
   type Lead,
@@ -47,6 +50,7 @@ import {
 interface LeadDetailViewProps {
   lead: Lead;
   interacoes: Interacao[];
+  conversionEvents: ConversionEventDef[];
   bookingUrl: string | null;
   nextMeetingLabel: string | null;
   nextMeetingLink: string | null;
@@ -63,6 +67,7 @@ interface LeadDetailViewProps {
 export function LeadDetailView({
   lead,
   interacoes,
+  conversionEvents,
   bookingUrl,
   nextMeetingLabel,
   nextMeetingLink,
@@ -183,9 +188,16 @@ export function LeadDetailView({
     setAiLoading(true);
     setAiError(null);
     try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        throw new Error("Entre com a conta da empresa para analisar.");
+      }
       const response = await fetch("/api/analyze-lead", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           lead: {
             nome: form.nome,
@@ -207,10 +219,13 @@ export function LeadDetailView({
         }),
       });
 
-      const data = (await response.json()) as {
-        suggestion?: AiLeadSuggestion;
-        error?: string;
-      };
+      const raw = await response.text();
+      let data: { suggestion?: AiLeadSuggestion; error?: string };
+      try {
+        data = JSON.parse(raw) as { suggestion?: AiLeadSuggestion; error?: string };
+      } catch {
+        throw new Error("A análise não está disponível neste ambiente.");
+      }
       if (!response.ok || !data.suggestion) {
         throw new Error(data.error || "Falha ao analisar lead com Gemini.");
       }
@@ -299,18 +314,30 @@ export function LeadDetailView({
               {lead.campanha ? (
                 <p className="text-xs text-slate-600 mt-1">{lead.campanha}</p>
               ) : null}
-              {eventBadgeLabels(lead.eventos_app).length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {eventBadgeLabels(lead.eventos_app).map((label) => (
-                    <span
-                      key={label}
-                      className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-medium text-slate-700"
-                    >
-                      {label}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
+              {(() => {
+                const convMap = getLeadConversionMap(lead);
+                const rows = conversionEvents
+                  .map((ev) => ({ key: ev.key, label: ev.label, at: convMap[ev.key] ?? null }))
+                  .filter((row) => Boolean(row.at));
+                for (const [key, at] of Object.entries(convMap)) {
+                  if (!conversionEvents.some((ev) => ev.key === key) && key !== "pagante") {
+                    rows.push({ key, label: key, at });
+                  }
+                }
+                if (rows.length === 0) return null;
+                return (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {rows.map((row) => (
+                      <span
+                        key={row.key}
+                        className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-800"
+                      >
+                        {row.label} · {formatDateTimeSP(row.at!)}
+                      </span>
+                    ))}
+                  </div>
+                );
+              })()}
               {nextMeetingLabel && (
                 <p className="text-xs font-medium text-[#EA580C] mt-1">
                   Próxima reunião: {nextMeetingLabel}

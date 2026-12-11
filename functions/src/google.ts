@@ -181,7 +181,7 @@ export async function createMeetEvent(input: {
         description: input.description,
         start: { dateTime: input.start.toISOString(), timeZone: "America/Sao_Paulo" },
         end: { dateTime: input.end.toISOString(), timeZone: "America/Sao_Paulo" },
-        attendees: [{ email: input.attendeeEmail }],
+        ...(input.attendeeEmail ? { attendees: [{ email: input.attendeeEmail }] } : {}),
         conferenceData: {
           createRequest: {
             requestId: input.requestId,

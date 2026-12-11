@@ -147,6 +147,7 @@ export function blankLeadMeta(): Pick<
   | "produto"
   | "imported_at"
   | "eventos_app"
+  | "eventos_conversao"
   | "anuncio"
 > {
   return {
@@ -160,6 +161,7 @@ export function blankLeadMeta(): Pick<
     produto: null,
     imported_at: null,
     eventos_app: null,
+    eventos_conversao: null,
     anuncio: null,
   };
 }

@@ -41,6 +41,9 @@ export function confirmHorario(
     empresa: string;
     mensagem: string;
     leadId: string;
+    respostas: Record<string, string>;
+    src: string;
+    utm: Record<string, string>;
   },
 ): Promise<BookingConfirmation> {
   return request(`/${slug}/confirmar`, {

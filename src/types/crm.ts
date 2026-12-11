@@ -55,6 +55,19 @@ export interface EventosApp {
   pagante?: string | null;
 }
 
+export interface ConversionEventDef {
+  key: string;
+  label: string;
+  order: number;
+  target_etapa: Etapa | null;
+}
+
+export const DEFAULT_CONVERSION_EVENTS: ConversionEventDef[] = [
+  { key: "cadastro", label: "Cadastro", order: 0, target_etapa: "qualificando" },
+  { key: "ativacao", label: "Ativação", order: 1, target_etapa: "qualificando" },
+  { key: "assinatura", label: "Assinatura", order: 2, target_etapa: "ganho" },
+];
+
 export type Papel = "dono" | "membro";
 
 export interface Lead {
@@ -83,6 +96,7 @@ export interface Lead {
   produto: string | null;
   imported_at: string | null;
   eventos_app: EventosApp | null;
+  eventos_conversao: Record<string, string> | null;
   anuncio: Record<string, string> | null;
   resumo: string | null;
   handoff: boolean;
