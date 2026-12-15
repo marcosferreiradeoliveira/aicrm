@@ -6,6 +6,7 @@ import { ingestLead } from "./ingest";
 import { agendaOauthCallback } from "./oauthCallback";
 import { ingestConversion } from "./conversion";
 import { conversionObterConfig, conversionSalvarConfig } from "./conversionCallable";
+import { lookupLead } from "./lookup";
 import { webhookObterConfig, webhookSalvarConfig, webhookTestar } from "./webhookCallable";
 import {
   onBookingConfirmedWebhook,
@@ -21,6 +22,7 @@ export {
   analyzeLead,
   ingestLead,
   ingestConversion,
+  lookupLead,
   conversionObterConfig,
   conversionSalvarConfig,
   webhookObterConfig,
