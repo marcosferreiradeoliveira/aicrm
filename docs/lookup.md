@@ -10,6 +10,8 @@ URL:
 
 Há **dois modos de autenticação**. Use um ou outro; sem nenhum dos dois a resposta é `401`.
 
+A mesma chave Bearer também autentica `GET /api/leads` (listagem). Ver `docs/leads-list.md`.
+
 ## Modo 1 — Bearer (somente leitura)
 
 Para agentes que não guardam segredo HMAC. O token é escopado a um tenant e **só** autoriza `POST /api/lookup`. Em qualquer outra rota HTTP do aicrm (`/api/ingest`, `/api/conversion`, agenda, analyze-lead) o mesmo Bearer responde `403`.

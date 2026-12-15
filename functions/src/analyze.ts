@@ -4,7 +4,7 @@ import { db } from "./admin";
 import { ApiError } from "./errors";
 import { REGION, geminiApiKey } from "./params";
 import { assertRateLimit } from "./rateLimit";
-import { rejectReadOnlyBearerOnWriteRoutes } from "./readOnlyAuth";
+import { rejectApiTokenUnless } from "./apiTokenAuth";
 import { clipText } from "./validate";
 
 const MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash"];
@@ -139,7 +139,7 @@ export const analyzeLead = onRequest(
       return;
     }
     try {
-      rejectReadOnlyBearerOnWriteRoutes(req);
+      rejectApiTokenUnless(req, "none");
     } catch (error) {
       if (error instanceof ApiError) {
         jsonError(res, error.status, error.message);

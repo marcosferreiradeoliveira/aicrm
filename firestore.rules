@@ -203,7 +203,9 @@ service cloud.firestore {
           'imported_at',
           'eventos_app',
           'eventos_conversao',
-          'anuncio'
+          'anuncio',
+          'via',
+          'api_token_label'
         ])
         && isEmpresaId(data.empresa_id)
         && data.empresa_id == memberEmpresaId()
@@ -245,6 +247,8 @@ service cloud.firestore {
         && isOptionalEventos(data)
         && (!('eventos_conversao' in data) || data.eventos_conversao == null || (data.eventos_conversao is map && data.eventos_conversao.size() <= 20))
         && (!('anuncio' in data) || data.anuncio == null || (data.anuncio is map && data.anuncio.size() <= 12))
+        && optStr(data, 'via', 40)
+        && optStr(data, 'api_token_label', 80)
         && data.etapa in ['novo', 'qualificando', 'reuniao_agendada', 'proposta', 'ganho', 'perdido']
         && data.handoff is bool
         && (data.data_proximo_passo == null || isScheduleTimestamp(data.data_proximo_passo))

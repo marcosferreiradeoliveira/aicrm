@@ -7,9 +7,10 @@ import { REGION } from "./params";
 import { assertRateLimit } from "./rateLimit";
 import {
   READ_ONLY_TOKEN_PREFIX,
-  authenticateLookupBearer,
+  WRITE_TOKEN_PREFIX,
+  authenticateApiToken,
   extractBearerToken,
-} from "./readOnlyAuth";
+} from "./apiTokenAuth";
 import { clipText, normalizeEmail, optionalPhone } from "./validate";
 
 function toIso(value: unknown): string | null {
@@ -57,11 +58,14 @@ async function resolveAuth(
 ): Promise<{ empresaId: string; rateKey: string }> {
   const bearer = extractBearerToken(req);
   if (bearer) {
-    if (!bearer.startsWith(READ_ONLY_TOKEN_PREFIX)) {
+    if (
+      !bearer.startsWith(READ_ONLY_TOKEN_PREFIX) &&
+      !bearer.startsWith(WRITE_TOKEN_PREFIX)
+    ) {
       throw new ApiError(401, "Token inválido ou revogado.");
     }
-    const { empresaId, tokenId } = await authenticateLookupBearer(req);
-    return { empresaId, rateKey: tokenId };
+    const auth = await authenticateApiToken(req, ["read", "write"]);
+    return { empresaId: auth.empresaId, rateKey: auth.tokenId };
   }
 
   const keyId = (req.get("x-aicrm-key-id") ?? "").trim();

@@ -5,7 +5,13 @@ import { db } from "./admin";
 import { ApiError } from "./errors";
 import { REGION } from "./params";
 import { assertRateLimit } from "./rateLimit";
-import { rejectReadOnlyBearerOnWriteRoutes } from "./readOnlyAuth";
+import {
+  WRITE_TOKEN_PREFIX,
+  authenticateApiToken,
+  extractBearerToken,
+  rejectReadOnlyBearerOnWriteRoutes,
+  type ApiTokenAuth,
+} from "./apiTokenAuth";
 import {
   ETAPAS,
   FONTES_IMPORTACAO,
@@ -18,6 +24,8 @@ import {
   type Etapa,
   type Origem,
 } from "./validate";
+
+type WriteProvenance = { via: "api_token_rw"; token_label: string };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UTM_KEYS = ["source", "medium", "campaign", "content", "term"] as const;
@@ -215,7 +223,11 @@ async function remember(empresaId: string, idempotencyKey: string, resultado: In
   });
 }
 
-async function upsert(empresaId: string, body: Record<string, unknown>): Promise<IngestResult> {
+async function upsert(
+  empresaId: string,
+  body: Record<string, unknown>,
+  provenance: WriteProvenance | null = null,
+): Promise<IngestResult> {
   const email = body.email == null || body.email === "" ? "" : normalizeEmail(body.email);
   const phone = optionalPhone(body.telefone ?? body.whatsapp);
   const metaLeadId = clipText(body.meta_lead_id, 80);
@@ -277,6 +289,11 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
     atualizado.push(field);
   };
 
+  if (provenance) {
+    patch.via = provenance.via;
+    patch.api_token_label = provenance.token_label;
+  }
+
   if (!existing) {
     patch.empresa_id = empresaId;
     patch.created_at = now;
@@ -298,7 +315,7 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
     patch.responsavel = clipText(body.responsavel, 80) || null;
     patch.origem = incomingOrigem ?? "outro";
     patch.etapa = stage.etapa;
-    patch.fonte_importacao = fonte;
+    patch.fonte_importacao = fonte ?? (provenance ? "app" : null);
     patch.meta_lead_id = metaLeadId || null;
     patch.form_id = clipText(body.form_id, 40) || null;
     patch.campanha = clipText(body.campanha, 180) || null;
@@ -367,8 +384,9 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
   else await ref.set(patch);
 
   if (newEvents.length || stage.reopened) {
+    const prefix = provenance ? `[${provenance.via}:${provenance.token_label}] ` : "";
     const conteudo = clipText(
-      `Evento do app: ${newEvents.join(", ") || "reabertura"}. Etapa: ${stage.etapa}.`,
+      `${prefix}Evento do app: ${newEvents.join(", ") || "reabertura"}. Etapa: ${stage.etapa}.`,
       4000,
     );
     await db.collection("interacoes").add({
@@ -377,6 +395,9 @@ async function upsert(empresaId: string, body: Record<string, unknown>): Promise
       tipo: "evento_app",
       conteudo,
       created_at: now,
+      ...(provenance
+        ? { via: provenance.via, api_token_label: provenance.token_label }
+        : {}),
     });
   }
 
@@ -478,8 +499,23 @@ function applyEvents(
   return written;
 }
 
-async function handle(req: Request): Promise<IngestResult> {
-  if (req.method !== "POST") throw new ApiError(405, "Use POST.");
+async function resolveIngestAuth(
+  req: Request,
+  raw: Buffer,
+): Promise<{ empresaId: string; rateKey: string; provenance: WriteProvenance | null }> {
+  const bearer = extractBearerToken(req);
+  if (bearer) {
+    if (bearer.startsWith(WRITE_TOKEN_PREFIX)) {
+      const auth: ApiTokenAuth = await authenticateApiToken(req, ["write"]);
+      return {
+        empresaId: auth.empresaId,
+        rateKey: auth.tokenId,
+        provenance: { via: "api_token_rw", token_label: auth.label },
+      };
+    }
+    throw new ApiError(403, "Este token não autoriza esta rota.");
+  }
+
   const keyId = header(req, "x-aicrm-key-id");
   const timestamp = header(req, "x-aicrm-timestamp");
   const signature = header(req, "x-aicrm-signature");
@@ -493,18 +529,24 @@ async function handle(req: Request): Promise<IngestResult> {
   const skew = Math.abs(Date.now() / 1000 - Number(timestamp));
   if (skew > 5 * 60) throw new ApiError(401, "Timestamp fora da janela de 5 minutos.");
 
-  const raw = req.rawBody;
-  if (!raw || raw.length === 0) throw new ApiError(400, "O corpo da requisição está vazio.");
-  if (raw.length > 100_000) throw new ApiError(400, "O corpo da requisição é grande demais.");
-
   const key = await db.collection("ingest_keys").doc(keyId).get();
   const secret = String(key.get("secret") ?? "");
   const empresaId = String(key.get("empresa_id") ?? "");
   if (!key.exists || !secret || !empresaId) throw new ApiError(401, "Chave não encontrada.");
   const expected = createHmac("sha256", secret).update(`${timestamp}.`).update(raw).digest("hex");
   if (!sameHex(expected, signature)) throw new ApiError(401, "Assinatura inválida.");
+  return { empresaId, rateKey: keyId, provenance: null };
+}
 
-  await assertRateLimit("ingest", keyId);
+async function handle(req: Request): Promise<IngestResult> {
+  if (req.method !== "POST") throw new ApiError(405, "Use POST.");
+
+  const raw = req.rawBody;
+  if (!raw || raw.length === 0) throw new ApiError(400, "O corpo da requisição está vazio.");
+  if (raw.length > 100_000) throw new ApiError(400, "O corpo da requisição é grande demais.");
+
+  const { empresaId, rateKey, provenance } = await resolveIngestAuth(req, raw);
+  await assertRateLimit(provenance ? "escrita" : "ingest", rateKey);
   const idempotencyKey = header(req, "x-idempotency-key").slice(0, 200);
   const cached = await previousResult(empresaId, idempotencyKey);
   if (cached) return cached;
@@ -519,7 +561,7 @@ async function handle(req: Request): Promise<IngestResult> {
     throw new ApiError(400, "O corpo precisa ser um objeto JSON.");
   }
 
-  const resultado = await upsert(empresaId, parsed as Record<string, unknown>);
+  const resultado = await upsert(empresaId, parsed as Record<string, unknown>, provenance);
   await remember(empresaId, idempotencyKey, resultado);
   return resultado;
 }

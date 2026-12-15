@@ -3,10 +3,15 @@ import { Timestamp, type DocumentData } from "firebase-admin/firestore";
 import { onRequest } from "firebase-functions/v2/https";
 import { db } from "./admin";
 import { ApiError } from "./errors";
+import {
+  WRITE_TOKEN_PREFIX,
+  authenticateApiToken,
+  extractBearerToken,
+  rejectReadOnlyBearerOnWriteRoutes,
+} from "./apiTokenAuth";
 import { authenticateTenant, findLeadByContact } from "./hmacAuth";
 import { REGION } from "./params";
 import { assertRateLimit } from "./rateLimit";
-import { rejectReadOnlyBearerOnWriteRoutes } from "./readOnlyAuth";
 import {
   ETAPAS,
   clipText,
@@ -155,8 +160,25 @@ export const ingestConversion = onRequest(
       }
       rejectReadOnlyBearerOnWriteRoutes(req);
       const rawBody = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body ?? {});
-      const { empresaId, keyId } = await authenticateTenant(req, rawBody);
-      await assertRateLimit("ingest", empresaId);
+
+      const bearer = extractBearerToken(req);
+      let empresaId = "";
+      let keyId = "";
+      let tokenLabel: string | null = null;
+      if (bearer?.startsWith(WRITE_TOKEN_PREFIX)) {
+        const auth = await authenticateApiToken(req, ["write"]);
+        empresaId = auth.empresaId;
+        keyId = auth.tokenId;
+        tokenLabel = auth.label;
+        await assertRateLimit("escrita", auth.tokenId);
+      } else if (bearer) {
+        throw new ApiError(403, "Este token não autoriza esta rota.");
+      } else {
+        const auth = await authenticateTenant(req, rawBody);
+        empresaId = auth.empresaId;
+        keyId = auth.keyId;
+        await assertRateLimit("ingest", empresaId);
+      }
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const rawEvent = typeof body.event === "string" ? body.event : typeof body.evento === "string" ? body.evento : "";
@@ -208,6 +230,9 @@ export const ingestConversion = onRequest(
       const currentEtapa = asEtapa(data.etapa) ?? "novo";
       const stage = advanceEtapaForEvent(currentEtapa, eventDef.target_etapa);
       const now = Timestamp.now();
+      const provenance = tokenLabel
+        ? { via: "api_token_rw" as const, token_label: tokenLabel }
+        : null;
 
       if (!alreadyRecorded) {
         const patch: Record<string, unknown> = {
@@ -217,19 +242,33 @@ export const ingestConversion = onRequest(
         if (stage.changed) {
           patch.etapa = stage.etapa;
         }
+        if (provenance) {
+          patch.via = provenance.via;
+          patch.api_token_label = provenance.token_label;
+        }
         await leadSnap.ref.update(patch);
 
+        const prefix = provenance ? `[${provenance.via}:${provenance.token_label}] ` : "";
         await db.collection("interacoes").add({
           empresa_id: empresaId,
           lead_id: leadSnap.id,
           tipo: "evento_app",
-          conteudo: clipText(`Conversão: ${eventDef.label}. Etapa: ${stage.etapa}.`, 4000),
+          conteudo: clipText(
+            `${prefix}Conversão: ${eventDef.label}. Etapa: ${stage.etapa}.`,
+            4000,
+          ),
           created_at: now,
+          ...(provenance
+            ? { via: provenance.via, api_token_label: provenance.token_label }
+            : {}),
         });
       } else if (stage.changed) {
         await leadSnap.ref.update({
           updated_at: now,
           etapa: stage.etapa,
+          ...(provenance
+            ? { via: provenance.via, api_token_label: provenance.token_label }
+            : {}),
         });
       }
 
