@@ -356,6 +356,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /lookup_tokens/{tokenId} {
+      allow read, write: if false;
+    }
+
     match /ingest_log/{logId} {
       allow read, write: if false;
     }

@@ -42,7 +42,7 @@ export async function assertRateLimit(
   } else if (kind === "ingest") {
     checks.push(tooMany(keyFor("ingest", ip), 60, 60 * 1000));
   } else if (kind === "consulta") {
-    checks.push(tooMany(keyFor("consulta", ip), 120, 60 * 1000));
+    checks.push(tooMany(keyFor("consulta", ip), 60, 60 * 1000));
   } else if (kind === "analise") {
     checks.push(tooMany(keyFor("analise", ip), 30, hour));
   } else {

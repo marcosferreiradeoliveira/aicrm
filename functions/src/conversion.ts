@@ -6,6 +6,7 @@ import { ApiError } from "./errors";
 import { authenticateTenant, findLeadByContact } from "./hmacAuth";
 import { REGION } from "./params";
 import { assertRateLimit } from "./rateLimit";
+import { rejectReadOnlyBearerOnWriteRoutes } from "./readOnlyAuth";
 import {
   ETAPAS,
   clipText,
@@ -152,6 +153,7 @@ export const ingestConversion = onRequest(
       if (req.method !== "POST") {
         throw new ApiError(405, "Use POST.");
       }
+      rejectReadOnlyBearerOnWriteRoutes(req);
       const rawBody = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body ?? {});
       const { empresaId, keyId } = await authenticateTenant(req, rawBody);
       await assertRateLimit("ingest", empresaId);

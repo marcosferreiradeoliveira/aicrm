@@ -1,10 +1,15 @@
 import { Timestamp, type DocumentData } from "firebase-admin/firestore";
-import { onRequest } from "firebase-functions/v2/https";
+import { onRequest, type Request } from "firebase-functions/v2/https";
 import { db } from "./admin";
 import { ApiError } from "./errors";
 import { authenticateTenant, findLeadByContact } from "./hmacAuth";
 import { REGION } from "./params";
 import { assertRateLimit } from "./rateLimit";
+import {
+  READ_ONLY_TOKEN_PREFIX,
+  authenticateLookupBearer,
+  extractBearerToken,
+} from "./readOnlyAuth";
 import { clipText, normalizeEmail, optionalPhone } from "./validate";
 
 function toIso(value: unknown): string | null {
@@ -46,6 +51,29 @@ function leadPayload(leadId: string, data: DocumentData) {
   };
 }
 
+async function resolveAuth(
+  req: Request,
+  rawBody: string,
+): Promise<{ empresaId: string; rateKey: string }> {
+  const bearer = extractBearerToken(req);
+  if (bearer) {
+    if (!bearer.startsWith(READ_ONLY_TOKEN_PREFIX)) {
+      throw new ApiError(401, "Token inválido ou revogado.");
+    }
+    const { empresaId, tokenId } = await authenticateLookupBearer(req);
+    return { empresaId, rateKey: tokenId };
+  }
+
+  const keyId = (req.get("x-aicrm-key-id") ?? "").trim();
+  const timestamp = (req.get("x-aicrm-timestamp") ?? "").trim();
+  const signature = (req.get("x-aicrm-signature") ?? "").trim();
+  if (!keyId && !timestamp && !signature) {
+    throw new ApiError(401, "Assinatura obrigatória.");
+  }
+  const { empresaId } = await authenticateTenant(req, rawBody);
+  return { empresaId, rateKey: empresaId };
+}
+
 export const lookupLead = onRequest(
   { region: REGION, invoker: "public", cors: false },
   async (req, res) => {
@@ -54,8 +82,8 @@ export const lookupLead = onRequest(
         throw new ApiError(405, "Use POST.");
       }
       const rawBody = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body ?? {});
-      const { empresaId } = await authenticateTenant(req, rawBody);
-      await assertRateLimit("consulta", empresaId);
+      const { empresaId, rateKey } = await resolveAuth(req, rawBody);
+      await assertRateLimit("consulta", rateKey);
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const leadId = clipText(body.lead_id ?? body.id, 128);

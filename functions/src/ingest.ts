@@ -5,6 +5,7 @@ import { db } from "./admin";
 import { ApiError } from "./errors";
 import { REGION } from "./params";
 import { assertRateLimit } from "./rateLimit";
+import { rejectReadOnlyBearerOnWriteRoutes } from "./readOnlyAuth";
 import {
   ETAPAS,
   FONTES_IMPORTACAO,
@@ -531,6 +532,7 @@ export const ingestLead = onRequest(
   },
   async (req, res) => {
     try {
+      rejectReadOnlyBearerOnWriteRoutes(req);
       res.json(await handle(req));
     } catch (error) {
       sendError(res, error);

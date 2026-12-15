@@ -8,6 +8,7 @@ import {
   googleClientId,
   oauthClientSecret,
 } from "./params";
+import { rejectReadOnlyBearerOnWriteRoutes } from "./readOnlyAuth";
 
 function clientIp(req: Request): string {
   const header = req.get("x-forwarded-for") ?? "";
@@ -43,6 +44,7 @@ export const agendaHttp = onRequest(
   },
   async (req, res) => {
     try {
+      rejectReadOnlyBearerOnWriteRoutes(req);
       const path = agendaPath(req);
       const parts = path.split("/").filter(Boolean);
       const clientId = googleClientId.value();

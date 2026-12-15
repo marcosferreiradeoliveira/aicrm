@@ -1,8 +1,10 @@
 import { getAuth } from "firebase-admin/auth";
 import { onRequest } from "firebase-functions/v2/https";
 import { db } from "./admin";
+import { ApiError } from "./errors";
 import { REGION, geminiApiKey } from "./params";
 import { assertRateLimit } from "./rateLimit";
+import { rejectReadOnlyBearerOnWriteRoutes } from "./readOnlyAuth";
 import { clipText } from "./validate";
 
 const MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash"];
@@ -135,6 +137,15 @@ export const analyzeLead = onRequest(
     if (req.method !== "POST") {
       jsonError(res, 405, "Método não disponível.");
       return;
+    }
+    try {
+      rejectReadOnlyBearerOnWriteRoutes(req);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        jsonError(res, error.status, error.message);
+        return;
+      }
+      throw error;
     }
     const header = req.get("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
